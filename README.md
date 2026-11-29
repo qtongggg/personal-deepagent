@@ -115,8 +115,7 @@ To validate Personal DeepAgent against traditional RAG architectures, we tested 
 | **Multi-Hop Cross-Paper Matrix** | FAILED (Missed Reflexion) | **SUCCESS (11 Dimensions)** | Complete Cross-Paper Matrix |
 | **Inventory Counts (SQL vs Vector)** | Hallucinated / Approximate | **100% Exact (DuckDB)** | Deterministic Exact Inventory |
 | **Closed-Loop Self-Healing** | ❌ None (Hallucinations Leak) | **✅ Real-Time Interception** | Automated Self-Correction Loop |
-| **Automated Test Suite** | — | **75 / 75 Passed (100%)** | Full Unit & Integration Coverage |
-
+| **Automated Test Suite** | — | **78 / 78 Passed (100%)** | Full Unit & Integration Coverage |
 
 ---
 
@@ -130,6 +129,8 @@ Every skill in `src/skills/` is a self-contained capability package conforming t
 | **`retriever`** | Hybrid Chroma + BM25 + FlashRank | `retrieve_knowledge_chunks` | `scripts/run_industry_benchmark.py` | Two-stage hybrid search with ONNX cross-encoder reranking and breadcrumb preservation. |
 | **`memory`** | Mem0 Semantic Memory | `search_memory`, `add_memory` | `scripts/run_agent.py` | Cross-session persistence of user identity, academic constraints, and topics. |
 | **`ingestion`** | PyMuPDF4LLM + Jev Decision Model | `ingest_pdf_document` | `scripts/ingest_doc.py` | Layer 1 semantic PDF parsing, chunk health audits, and quarantine self-healing gate. |
+| **`code_dissector`** | Python AST & Execution Tracing | `code_dissector` | `tests/test_code_dissector_skill.py` | Step-by-step code walkthrough, under-the-hood internal mechanics, and runtime state tracing. |
+
 
 ---
 

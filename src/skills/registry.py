@@ -21,7 +21,9 @@ _DEFAULT_TOOL_MAP: Dict[str, str] = {
     "search_memory": "src.skills.memory_skill:search_memory_tool",
     "add_memory": "src.skills.memory_skill:add_memory_tool",
     "ingest_document_tool": "src.skills.ingestion.pipeline:ingest_document_tool",
+    "code_dissector": "src.skills.code_dissector_skill:code_dissector",
 }
+
 
 
 def _load_tool_by_path(import_path: str) -> Optional[Any]:
