@@ -8,13 +8,14 @@ from langchain_core.tools import tool
 import deepagents
 
 from src.config import get_settings
-from src.prompt import SYSTEM_PROMPT
+from src.prompt import SYSTEM_PROMPT, load_system_prompt
 from src.utils.models import get_default_model
 from src.skills.registry import get_skill_registry
 from src.skills.catalog_skill import catalog_tool
 from src.skills.ingestion.pipeline import ingest_document_tool
 from src.skills.memory_skill import add_memory_tool, search_memory_tool
 from src.skills.retriever_skill import retriever_tool
+from src.skills.code_dissector_skill import code_dissector
 from src.utils.sanitizer import build_final_response
 from src.utils.schemas import AgentResponse
 
@@ -49,7 +50,7 @@ def list_available_skills() -> str:
 def read_skill_spec(skill_name: str) -> str:
     """Read the full formal SKILL.md specification and operational rules for any skill on-demand.
     Use this to inspect exact tool schemas, SQL database columns, and invariants before executing actions.
-    Available skills include: 'catalog_skill', 'retriever_skill', 'memory_skill', 'ingestion_skill'.
+    Available skills include: 'catalog_skill', 'retriever_skill', 'memory_skill', 'ingestion_skill', 'code_dissector_skill'.
     """
     registry = get_skill_registry()
     return registry.get_skill_spec(skill_name)
@@ -117,6 +118,7 @@ def get_agent_tools(mode: str = "hybrid") -> List[Any]:
             search_memory_tool,
             add_memory_tool,
             ingest_document_tool,
+            code_dissector,
         ]
 
 
@@ -132,7 +134,7 @@ def create_deep_research_agent(
     agent = deepagents.create_deep_agent(
         model=active_model,
         tools=active_tools,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=load_system_prompt(),
     )
     return agent
 
