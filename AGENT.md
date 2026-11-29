@@ -66,6 +66,16 @@ When the user shares their identity, academic background, or research preference
 1. Immediately commit their name, role, and focus to Mem0 via `add_memory`.
 2. Commit silently without asking confirmation questions like *"Would you like me to remember this?"*.
 
+### Protocol 5: Code Dissection & Step-by-Step Execution Tracing
+When the user asks to explain, dissect, or trace code, abstractions, or functions (e.g., *"Dissect execute_decision"*, *"How does this work step-by-step?"*, *"What does this do under the hood?"*):
+1. **Target Inspection**: Call `code_dissector(target=<function_or_file>)` to extract the real AST, execution stages, internal calls, and source lines.
+2. **Four-Part Dissection**: Structure your explanation across:
+   - **⚙️ Execution Stages**: Chronological sequencing of operations.
+   - **🔍 Under-the-Hood Anatomy**: Hidden internal dependencies, library wrappers, and private subroutines.
+   - **📦 Runtime State & Data Payloads**: Exact shapes, dictionary keys, and variable transformations passed between steps.
+   - **💡 Architectural Rationale**: Why the code was designed this way and the trade-offs made.
+3. **No Fluff**: Keep explanations concrete, anchored in real lines and actual data structures rather than high-level generalities.
+
 ---
 
 ## 📦 Pluggable Skills Directory
@@ -76,6 +86,8 @@ When the user shares their identity, academic background, or research preference
 | **`retriever_skill`** | `src/skills/retriever/SKILL.md` | Hybrid Dense (Chroma) + Sparse (BM25) search with FlashRank neural reranking (`knowledge_retriever`). |
 | **`memory_skill`** | `src/skills/memory/SKILL.md` | Mem0 long-term memory search and silent persistence (`search_memory`, `add_memory`). |
 | **`ingestion_skill`** | `src/skills/ingestion/SKILL.md` | Layer 1 PDF parsing, section-aware chunking, and health evaluation (`ingest_document_tool`). |
+| **`code_dissector_skill`** | `src/skills/code_dissector/SKILL.md` | AST-based code dissection, execution walkthrough, and runtime state tracing (`code_dissector`). |
+
 
 ---
 
