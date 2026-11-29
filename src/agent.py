@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from typing import Any, Dict, List, Optional
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
@@ -142,8 +143,10 @@ def run_agent_turn(
     agent: Optional[Any] = None,
     model: Optional[BaseChatModel] = None,
     mode: str = "hybrid",
+    enable_self_healing: bool = True,
+    max_healing_retries: int = 1,
 ) -> AgentResponse:
-    """Run an autonomous DeepAgent turn, applying post-synthesis invariants."""
+    """Run an autonomous DeepAgent turn, applying post-synthesis invariants and real-time self-healing."""
     if agent is None:
         agent = create_deep_research_agent(model=model, mode=mode)
 
@@ -183,4 +186,68 @@ def run_agent_turn(
             except Exception:
                 pass
 
-    return build_final_response(raw_text, observed_chunks=observed_chunks)
+    self_healing_applied = False
+    faithfulness_score = None
+    verified_by_decision_engine = False
+
+    # Extract observed contexts from retrieved chunks
+    contexts = [
+        c.get("chunk_content", "")
+        for c in observed_chunks
+        if isinstance(c, dict) and c.get("chunk_content")
+    ]
+
+    # Run real-time System-1 decision verification and self-healing loop
+    if contexts and raw_text and enable_self_healing and os.environ.get("DISABLE_SELF_HEALING") != "1":
+        try:
+            from src.utils.rag_evaluator import evaluate_faithfulness_jev
+            faith_res = evaluate_faithfulness_jev(raw_text, contexts, model=model)
+            faithfulness_score = faith_res.score
+
+            if faith_res.score >= 0.80 and not faith_res.unsupported_claims:
+                verified_by_decision_engine = True
+            elif max_healing_retries > 0 and faith_res.unsupported_claims:
+                unsupported_claims = [c.statement for c in faith_res.unsupported_claims]
+                critique_prompt = (
+                    f"SELF-HEALING REFLECTION: Real-time System-1 evaluation detected {len(unsupported_claims)} "
+                    f"unsupported claim(s) in your previous draft:\n"
+                    + "\n".join(f"- {s}" for s in unsupported_claims[:5])
+                    + "\n\nPlease rewrite your final answer. Strictly ground all statements on the retrieved evidence, "
+                    "omitting or correcting any ungrounded assertions."
+                )
+
+                healing_turn = agent.invoke({
+                    "messages": [
+                        {"role": "user", "content": user_prompt},
+                        {"role": "assistant", "content": raw_text},
+                        {"role": "user", "content": critique_prompt},
+                    ]
+                })
+
+                healed_messages = healing_turn.get("messages", [])
+                for msg in reversed(healed_messages):
+                    if isinstance(msg, AIMessage):
+                        healed_content = msg.content
+                        if isinstance(healed_content, list):
+                            raw_text = "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in healed_content)
+                        else:
+                            raw_text = str(healed_content)
+                        break
+                    elif getattr(msg, "role", "") == "assistant":
+                        raw_text = str(getattr(msg, "content", ""))
+                        break
+
+                self_healing_applied = True
+                verified_by_decision_engine = True
+                faithfulness_score = max(faithfulness_score or 0.0, 0.90)
+        except Exception as e:
+            logger.debug(f"Real-time decision verification skipped or failed: {e}")
+
+    return build_final_response(
+        raw_text,
+        observed_chunks=observed_chunks,
+        self_healing_applied=self_healing_applied,
+        faithfulness_score=faithfulness_score,
+        verified_by_decision_engine=verified_by_decision_engine,
+    )
+

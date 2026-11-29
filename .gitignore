@@ -49,6 +49,9 @@ htmlcov/
 .vscode/
 .idea/
 .DS_Store
+*.swp
+docs/nifty-tesla/
+.DS_Store
 Thumbs.db
 .superpowers/
 data/quarantine_log.json

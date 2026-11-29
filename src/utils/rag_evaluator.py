@@ -167,23 +167,19 @@ def evaluate_faithfulness_jev(
             "instructions": f"Classify the exact factual relationship between the statement '{c}' and the context."
         }
 
-    payload = {
-        "model": "jev-latest",
-        "state": combined_context,
-        "questions": questions
-    }
+    from src.utils.decision_engine import execute_decision
 
-    req = urllib.request.Request(
-        "https://api.typesafe.ai/v1/systemone",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        method="POST"
+    dec_res = execute_decision(
+        state=combined_context,
+        questions=questions,
+        prefer_engine=os.environ.get("EVAL_DECISION_ENGINE", "auto"),
+        api_key=key
     )
+    answers = dec_res.get("answers", {})
+    engine_name = dec_res.get("engine", "decision_model")
+    if not answers:
+        raise ValueError("Decision engine returned empty answers.")
 
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        result = json.loads(resp.read().decode("utf-8"))
-
-    answers = result.get("answers", {})
     verifications = []
     for idx, c in enumerate(claims_sample):
         q_ans = answers.get(f"claim_{idx}", {})
@@ -193,8 +189,9 @@ def evaluate_faithfulness_jev(
         cat_ans = answers.get(f"claim_{idx}_cat", {})
         choice_verdict = cat_ans.get("choice") or ("fully_substantiated" if supported else "unsupported_hallucination")
         
-        reason = f"Jev confidence: {prob*100:.1f}% [{choice_verdict}]"
+        reason = f"{engine_name} confidence: {prob*100:.1f}% [{choice_verdict}]"
         verifications.append(ClaimVerification(statement=c, supported=supported, reason=reason, category=choice_verdict))
+
 
     total = len(verifications)
     supported_cnt = sum(1 for v in verifications if v.supported)
@@ -326,24 +323,20 @@ def evaluate_answer_relevance_jev(
         }
     }
 
-    payload = {
-        "model": "jev-latest",
-        "state": state,
-        "questions": questions,
-    }
+    from src.utils.decision_engine import execute_decision
 
-    req = urllib.request.Request(
-        "https://api.typesafe.ai/v1/systemone",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        method="POST"
+    dec_res = execute_decision(
+        state=state,
+        questions=questions,
+        prefer_engine=os.environ.get("EVAL_DECISION_ENGINE", "auto"),
+        api_key=key
     )
-
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        result = json.loads(resp.read().decode("utf-8"))
-
-    answers = result.get("answers", {})
+    answers = dec_res.get("answers", {})
+    engine_name = dec_res.get("engine", "decision_model")
     ans = answers.get("relevance", {})
+    if not ans:
+        raise ValueError("Decision engine returned empty relevance.")
+
 
     if "score" in ans:
         score_val = float(ans["score"])

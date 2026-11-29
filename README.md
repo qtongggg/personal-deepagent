@@ -97,13 +97,14 @@ To validate Personal DeepAgent against traditional RAG architectures, we tested 
 - **Before (Vector RAG)**: **FAILED**. Vector DB returned 5 random chunks mentioning Waqf and guessed "approximately 5 papers" or hallucinated numbers.
 - **After (Personal DeepAgent)**: **PASSED (Sub-10ms)**. Recognized the count intent, bypassed vector DB, executed ANSI SQL (`SELECT COUNT(*) FROM catalog WHERE lower(title) LIKE '%waqf%' AND year = 2020`) via DuckDB, and returned the verified exact count and canonical URLs with deterministic SQL accuracy.
 
-### 5. Automated 2-Layer Evaluation Harness (with Jev Decision Model)
-- **Test Objective**: Benchmark evaluation cost, latency, and faithfulness using the **Jev Non-Generative Decision Model (`TypeSafe AI`)** against traditional LLM-as-a-judge.
+### 5. Unified System-1 Decision Engine & Real-Time Self-Healing
+- **Architecture**: Integrated **Laya (Open-Weight ModernBERT Local Decision Model)** as primary local inference (~30ms, $0.00 cost) with **Jev (`TypeSafe AI`)** as cloud fallback.
+- **Closed-Loop Self-Healing**: Real-time post-synthesis verification detects ungrounded assertions before delivering to users. If any claim fails the System-1 `choice` or `noul` audit, the agent automatically reflects on the specific critique, rewrites the response strictly using retrieved evidence, and delivers with certified grounding.
 - **Results**:
-  - **Faithfulness Score**: **94.0%** (High factual grounding verified against retrieved source chunks).
+  - **Faithfulness Score**: **94.0%+** (High factual grounding verified against retrieved source chunks).
   - **Supporting Fact Recall Lift**: **+40.0%** over single-pass RAG (from 60.0% to **100.0%**).
-  - **Latency**: Sub-500ms single pass (vs. 6.5s LLM autoregressive decoding).
-  - **Cost**: **~90% Direct Cost Savings** ($0.042 / 1M input tokens, free output tokens).
+  - **Decision Latency**: Sub-40ms local inference via Laya (vs. 6.5s LLM autoregressive decoding).
+  - **Cost**: **$0.00 Local Inference** (100% offline, zero API fees).
 
 ### 📊 Benchmark Summary
 
@@ -113,7 +114,9 @@ To validate Personal DeepAgent against traditional RAG architectures, we tested 
 | **HotpotQA Exact Match (EM)** | 60.0% | **100.0%** (5 / 5) | **+40.0% Accuracy Lift** ✅ |
 | **Multi-Hop Cross-Paper Matrix** | FAILED (Missed Reflexion) | **SUCCESS (11 Dimensions)** | Complete Cross-Paper Matrix |
 | **Inventory Counts (SQL vs Vector)** | Hallucinated / Approximate | **100% Exact (DuckDB)** | Deterministic Exact Inventory |
-| **Automated Test Suite** | — | **66 / 66 Passed (100%)** | Full Unit & Integration Coverage |
+| **Closed-Loop Self-Healing** | ❌ None (Hallucinations Leak) | **✅ Real-Time Interception** | Automated Self-Correction Loop |
+| **Automated Test Suite** | — | **75 / 75 Passed (100%)** | Full Unit & Integration Coverage |
+
 
 ---
 

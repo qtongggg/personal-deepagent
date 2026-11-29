@@ -46,3 +46,42 @@ Currently, Personal DeepAgent's `retriever_skill` uses:
   $$\text{Relevance Score} = P(\text{"strong"}) + 0.5 \times P(\text{"partial"})$$
 - **Noise Pruning Gate**: Any candidate with $\text{Score} < 0.40$ is dropped entirely, preventing distractor context pollution.
 - **Fail-Open Fallback**: Automatic local fallback to FlashRank if the API times out (> 1.5s) or key is unset.
+
+---
+
+## 🚀 Part 4: Evolution to Laya (Local Open-Weight System-1 Decision Model) & Real-Time Self-Healing
+
+### 1. The Bottleneck of Cloud Decision APIs
+While Jev provides calibrated non-generative decisions without output token fees, relying purely on remote HTTP APIs introduces:
+1. **Network Latency Overhead**: 250–450ms network roundtrip.
+2. **Connectivity Dependency**: Fails in air-gapped or offline environments.
+3. **API Pricing**: Pay-per-request billing meters.
+
+### 2. The Laya Local Architecture (`src/utils/decision_engine.py`)
+To achieve sub-40ms, zero-cost, fully offline System-1 reasoning, Personal DeepAgent introduces the **Unified Decision Provider**:
+
+```
+[Decision Query (noul / choice / score)]
+                 │
+                 ▼
+     [src/utils/decision_engine.py]
+                 │
+  ┌──────────────┴──────────────┐
+  ▼                             ▼
+[Tier 1: Laya Local]     [Tier 2: Jev Cloud API]
+• In-memory ModernBERT   • TypeSafe AI cloud
+• ~30–40ms latency       • Sub-400ms latency
+• $0.00 cost / offline   • Cloud fallback
+  │                             │
+  └──────────────┬──────────────┘
+                 ▼
+       [Tier 3: FlashRank]
+       • Local ONNX heuristic fallback
+```
+
+### 3. Real-Time Closed-Loop Self-Healing
+Instead of passive post-hoc evaluation, the agent invokes `evaluate_faithfulness_jev` inside `run_agent_turn()` before presenting output:
+1. **Fast Audit**: Decomposes response into atomic claims and verifies grounding in ~30ms.
+2. **Reflection & Correction**: If ungrounded assertions are found, the agent loops internally with targeted critique feedback (`SELF-HEALING REFLECTION`).
+3. **Certified Delivery**: The final response is delivered with `verified_by_decision_engine: true` and `self_healing_applied: true`.
+

@@ -108,6 +108,9 @@ def build_final_response(
     text: str,
     observed_chunks: Optional[List[Dict[str, Any]]] = None,
     catalog_lookup: Optional[Dict[str, str]] = None,
+    self_healing_applied: bool = False,
+    faithfulness_score: Optional[float] = None,
+    verified_by_decision_engine: bool = False,
 ) -> AgentResponse:
     """Apply pipe sanitization, verbatim URL restoration, and build structured references."""
     settings = get_settings()
@@ -162,4 +165,8 @@ def build_final_response(
         result=clean_text,
         references=references,
         json_output={"reference_count": len(references)},
+        self_healing_applied=self_healing_applied,
+        faithfulness_score=faithfulness_score,
+        verified_by_decision_engine=verified_by_decision_engine,
     )
+

@@ -118,27 +118,27 @@ def _rerank_with_jev(
             "instructions": f"How well does passage [{cid}] provide factual evidence to answer: '{query[:200]}'? 'strong': directly answers core question with facts/numbers; 'partial': related topic or background without specifics; 'wrong': irrelevant or incidental match."
         }
 
-    payload = {
-        "model": "jev-latest",
-        "state": "\n\n---\n\n".join(state_parts)[:30000],
-        "questions": questions,
-    }
+    from src.utils.decision_engine import execute_decision
 
+    state_text = "\n\n---\n\n".join(state_parts)[:30000]
+    
     try:
-        req = urllib.request.Request(
-            "https://api.typesafe.ai/v1/systemone",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-            method="POST"
+        decision_res = execute_decision(
+            state=state_text,
+            questions=questions,
+            prefer_engine=os.environ.get("RERANKER_DECISION_ENGINE", "auto"),
+            api_key=key
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            result = json.loads(resp.read().decode("utf-8"))
+        answers = decision_res.get("answers", {})
+        engine_used = decision_res.get("engine", "decision_model")
+        if not answers:
+            # Fallback if decision engine returns empty
+            return None
 
-        answers = result.get("answers", {})
         scored_candidates = []
         for idx, c in enumerate(pool):
             ans = answers.get(f"cand_{idx}", {})
-            probs = ans.get("distribution") or ans.get("choice_probabilities") or {}
+            probs = ans.get("distribution") or ans.get("choice_probabilities") or ans.get("probabilities") or {}
             if not probs and "choice" in ans:
                 choice_str = ans["choice"]
                 probs = {choice_str: 1.0}
@@ -158,7 +158,8 @@ def _rerank_with_jev(
             chunk_copy = dict(c)
             chunk_copy["rerank_score"] = calc_score
             chunk_copy["rerank_rubric"] = ans.get("choice", "strong" if calc_score >= 0.7 else "partial")
-            chunk_copy["reranker_engine"] = "jev_system_one"
+            eng_prefix = "jev" if "jev" in engine_used else ("laya" if "laya" in engine_used else engine_used)
+            chunk_copy["reranker_engine"] = f"{eng_prefix}_system_one"
 
             # Noise pruning gate: drop if score < threshold
             if calc_score >= threshold:
@@ -176,8 +177,9 @@ def _rerank_with_jev(
 
         return scored_candidates[:top_k]
     except Exception as e:
-        logger.warning(f"Jev decision reranking encountered exception, falling back to FlashRank: {e}")
+        logger.warning(f"Decision reranking encountered exception, falling back to FlashRank: {e}")
         return None
+
 
 
 def retrieve_knowledge_chunks(

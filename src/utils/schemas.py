@@ -18,3 +18,6 @@ class AgentResponse(BaseModel):
     result: str = Field(..., description="Sanitized scholarly markdown response")
     references: List[ReferenceItem] = Field(default_factory=list, description="Structured citation references")
     json_output: Dict[str, Any] = Field(default_factory=dict, description="Machine-readable structured payload")
+    self_healing_applied: bool = Field(default=False, description="Whether self-healing reflection was triggered")
+    faithfulness_score: Optional[float] = Field(default=None, description="Real-time decision faithfulness score")
+    verified_by_decision_engine: bool = Field(default=False, description="Whether real-time decision verification passed")

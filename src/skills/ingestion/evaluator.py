@@ -52,23 +52,19 @@ def evaluate_chunk_integrity_jev(
             "instructions": f"In the passage labeled [{cid}], does the text conclude gracefully at a sentence boundary rather than cutting off abruptly mid-clause?"
         }
 
-    payload = {
-        "model": "jev-latest",
-        "state": "\n\n---\n\n".join(state_blocks)[:30000],
-        "questions": questions,
-    }
+    from src.utils.decision_engine import execute_decision
 
-    req = urllib.request.Request(
-        "https://api.typesafe.ai/v1/systemone",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        method="POST"
+    state_text = "\n\n---\n\n".join(state_blocks)[:30000]
+    dec_res = execute_decision(
+        state=state_text,
+        questions=questions,
+        prefer_engine=os.environ.get("INGEST_DECISION_ENGINE", "auto"),
+        api_key=key
     )
+    answers = dec_res.get("answers", {})
+    if not answers:
+        return {}
 
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        result = json.loads(resp.read().decode("utf-8"))
-
-    answers = result.get("answers", {})
     chunk_verdicts = {}
     for c in chunks:
         cid = c.chunk_id
