@@ -7,7 +7,7 @@ def generate_1page_resume():
     docs_dir = r"c:\Users\User\Documents\antigravity\personal-deepagent\docs"
     html_file = os.path.join(docs_dir, "Mah_Qing_Tong_Resume_1Page.html")
     pdf_file = os.path.join(docs_dir, "Mah_Qing_Tong_Resume_1Page.pdf")
-    preview_img = r"C:\Users\User\.gemini\antigravity\brain\c39f0747-9fe2-42f7-ba3f-4b04c42cf777\resume_1page_preview.png"
+    preview_img = r"C:\Users\User\.gemini\antigravity\brain\0b7f78ca-a578-4fbf-afcd-71765799e0a2\resume_1page_preview.png"
 
     html_content = """<!DOCTYPE html>
 <html lang="en">
@@ -19,7 +19,7 @@ def generate_1page_resume():
 
     @page {
       size: A4;
-      margin: 9mm 13.5mm 9mm 13.5mm;
+      margin: 7.5mm 13mm 7.5mm 13mm;
     }
 
     * {
@@ -32,16 +32,16 @@ def generate_1page_resume():
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #0f172a;
       background: #ffffff;
-      font-size: 8.95pt;
-      line-height: 1.39;
+      font-size: 8.85pt;
+      line-height: 1.36;
       -webkit-font-smoothing: antialiased;
     }
 
     /* HEADER */
     .header {
       border-bottom: 2px solid #881337;
-      padding-bottom: 7px;
-      margin-bottom: 8px;
+      padding-bottom: 5px;
+      margin-bottom: 6px;
       display: flex;
       justify-content: space-between;
       align-items: flex-end;
@@ -95,14 +95,14 @@ def generate_1page_resume():
 
     /* SECTION HEADERS */
     .section {
-      margin-bottom: 7.2px;
+      margin-bottom: 4.5px;
     }
 
     .section-header {
       display: flex;
       align-items: center;
       gap: 5px;
-      margin-bottom: 4px;
+      margin-bottom: 3px;
       padding-bottom: 1px;
       border-bottom: 1px solid #e2e8f0;
     }
@@ -126,13 +126,13 @@ def generate_1page_resume():
     .summary-text {
       color: #334155;
       text-align: justify;
-      font-size: 8.9pt;
-      line-height: 1.38;
+      font-size: 8.85pt;
+      line-height: 1.36;
     }
 
     /* ITEMS */
     .item {
-      margin-bottom: 5px;
+      margin-bottom: 3.8px;
     }
 
     .item:last-child {
@@ -194,10 +194,10 @@ def generate_1page_resume():
     }
 
     .bullets li {
-      margin-bottom: 1.8px;
+      margin-bottom: 1.4px;
       color: #334155;
-      font-size: 8.8pt;
-      line-height: 1.36;
+      font-size: 8.7pt;
+      line-height: 1.34;
       text-align: justify;
     }
 
@@ -274,7 +274,7 @@ def generate_1page_resume():
       <span>Professional Summary</span>
     </div>
     <p class="summary-text">
-      <strong>Solutions-driven LLM Engineer at Zetrix AI</strong> (BCompSc Data Science, <strong>Monash University Malaysia</strong>). Proven track record in architecting production Agentic RAG systems (Hybrid Search, System-1 Decision Rerankers & Jev Evaluation) and modular Agent Skills (<code>SKILL.md</code> / MCP). Frequently serving as Person-in-Charge (PIC) across key AI initiatives, bridging business requirements with robust technical architecture from initial scoping to production delivery.
+      <strong>Solutions-driven LLM Engineer at Zetrix AI</strong> (BCompSc Data Science, <strong>Monash University Malaysia</strong>). Proven track record in architecting production <strong>Self-Healing Agentic RAG systems</strong> (Real-Time Closed-Loop Reflection, System-1 Decision Modeling with Laya/Jev, and Hybrid Search) and modular Agent Skills (<code>SKILL.md</code> / MCP). Frequently serving as Person-in-Charge (PIC) across key AI initiatives, bridging business requirements with robust technical architecture from initial scoping to production delivery.
     </p>
   </section>
 
@@ -291,7 +291,7 @@ def generate_1page_resume():
       </div>
       <div class="skill-row">
         <span class="skill-label">RAG & Retrieval:</span>
-        <span class="skill-list">Hybrid Search, Dense & Sparse Retrieval (BM25), Qdrant, ChromaDB, Decision Rerankers (Jev / System-1), Cross-Encoder Reranking, Multi-Hop Retrieval, Document Preprocessing</span>
+        <span class="skill-list">Self-Healing RAG, Real-Time Reflection Loops, System-1 Decision Modeling (Laya / Jev), Hybrid Search, Dense & Sparse Retrieval (BM25), Qdrant, ChromaDB, Decision Rerankers, Multi-Hop Retrieval, Document Preprocessing</span>
       </div>
       <div class="skill-row">
         <span class="skill-label">Programming & Backend:</span>
@@ -314,22 +314,21 @@ def generate_1page_resume():
     <!-- Project 1: Personal DeepAgent -->
     <div class="item">
       <div class="item-header">
-        <span class="item-title">Personal DeepAgent — AI Agent System</span>
+        <span class="item-title">Personal DeepAgent — Self-Healing AI Agent System</span>
         <div class="item-tags">
           <span class="tag-item">LangGraph</span>
-          <span class="tag-item"><span class="tag-sep">•</span>Skill-Driven (P2)</span>
-          <span class="tag-item"><span class="tag-sep">•</span>Hybrid RAG</span>
+          <span class="tag-item"><span class="tag-sep">•</span>Self-Healing RAG</span>
+          <span class="tag-item"><span class="tag-sep">•</span>System-1 (Laya/Jev)</span>
           <span class="tag-item"><span class="tag-sep">•</span>Decision Reranker</span>
-          <span class="tag-item"><span class="tag-sep">•</span>Jev System-1</span>
-          <span class="tag-item"><span class="tag-sep">•</span>DuckDB</span>
+          <span class="tag-item"><span class="tag-sep">•</span>AST Dissector</span>
           <span class="tag-item"><span class="tag-sep">•</span>FastAPI</span>
         </div>
       </div>
       <ul class="bullets">
-        <li>Architected a <strong>Skill-Driven Agent Harness (Paradigm 2)</strong> in LangGraph featuring <strong>just-in-time SOP discovery</strong> via <code>SKILL.md</code>, active task planning (<code>to_dos</code>), and virtual scratchpad context management.</li>
-        <li>Implemented two-stage <strong>hybrid retrieval</strong> (ChromaDB + BM25) and a <strong>System-1 Decision Reranker (TypeSafe AI)</strong> with 3-way <code>choice</code> rubrics and noise-pruning gates to eliminate distractor chunks prior to synthesis.</li>
-        <li>Engineered an automated <strong>2-layer RAG evaluation harness</strong> utilizing Jev decision models (<code>score</code>, <code>choice</code>, <code>noul</code>) for sub-300ms chunk boundary audits and answer relevance grading, slashing eval costs by <strong>90%</strong> ($0 output token fees).</li>
-        <li>Built an interactive web arena powered by an asynchronous <strong>FastAPI backend</strong> with <strong>Server-Sent Events (SSE) streaming</strong>, deterministic DuckDB SQL metadata verification, and post-synthesis defensive guardrails.</li>
+        <li>Architected a <strong>Self-Healing Agentic RAG System</strong> in LangGraph featuring a <strong>real-time closed-loop reflection engine</strong>; intercepts draft answers in-flight, verifies atomic claims against retrieved evidence using sub-40ms System-1 models, and triggers dynamic reflection rewrites to eliminate hallucinations.</li>
+        <li>Integrated a hybrid <strong>System-1 Decision Engine</strong> (open-weight <strong>Laya ModernBERT</strong> local inference & <strong>Jev Cloud API</strong> fallback) executing non-generative <code>noul</code> (boolean confidence) and <code>choice</code> classifications, achieving sub-40ms verification with <strong>$0 output token fees</strong>.</li>
+        <li>Engineered a <strong>Skill-Driven Agent Harness (Paradigm 2)</strong> with just-in-time <code>SKILL.md</code> discovery, active planning (<code>todo_write</code>), virtual scratchpad offloading, and an interactive <strong>AST Code Dissector</strong> for runtime state tracing and execution walkthroughs.</li>
+        <li>Implemented two-stage <strong>hybrid retrieval</strong> (ChromaDB + BM25) with a calibrated 3-way decision reranker and automated 2-layer evaluation (Layer 1 chunk integrity + Layer 2 faithfulness), backed by a 79-test suite.</li>
       </ul>
     </div>
 
@@ -446,7 +445,7 @@ def generate_1page_resume():
         page.pdf(
             path=pdf_file,
             format="A4",
-            margin={"top": "8.8mm", "bottom": "8.8mm", "left": "13mm", "right": "13mm"},
+            margin={"top": "7.5mm", "bottom": "7.5mm", "left": "12.5mm", "right": "12.5mm"},
             print_background=True
         )
 
@@ -478,7 +477,7 @@ def generate_1page_resume():
 
     # Also copy to docs/Mah_Qing_Tong_Resume.pdf, artifact, and nifty-tesla
     main_doc_pdf = os.path.join(docs_dir, "Mah_Qing_Tong_Resume.pdf")
-    artifact_pdf = r"C:\Users\User\.gemini\antigravity\brain\c39f0747-9fe2-42f7-ba3f-4b04c42cf777\Mah_Qing_Tong_Resume_1Page.pdf"
+    artifact_pdf = r"C:\Users\User\.gemini\antigravity\brain\0b7f78ca-a578-4fbf-afcd-71765799e0a2\Mah_Qing_Tong_Resume_1Page.pdf"
     nifty_pdf = r"C:\Users\User\Documents\antigravity\nifty-tesla\Mah_Qing_Tong_Resume.pdf"
     
     for target in [main_doc_pdf, artifact_pdf, nifty_pdf]:
