@@ -140,7 +140,14 @@ def _append_to_catalog_csv(metadata: DocumentMetadata, catalog_path: Optional[st
     existing_slugs = set()
     file_exists = os.path.exists(path)
 
+    line_ending = "\n"
+    needs_leading_newline = False
     if file_exists:
+        raw_bytes = open(path, "rb").read()
+        if b"\r\n" in raw_bytes:
+            line_ending = "\r\n"
+        if raw_bytes and not raw_bytes.endswith((b"\n", b"\r")):
+            needs_leading_newline = True
         with open(path, "r", encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
             for row in reader:
@@ -152,7 +159,9 @@ def _append_to_catalog_csv(metadata: DocumentMetadata, catalog_path: Optional[st
         return
 
     with open(path, "a", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        if needs_leading_newline:
+            f.write(line_ending)
+        writer = csv.writer(f, lineterminator=line_ending)
         if not file_exists:
             writer.writerow(["document_name", "title", "author", "year", "publisher", "document_type", "source_url"])
         writer.writerow([

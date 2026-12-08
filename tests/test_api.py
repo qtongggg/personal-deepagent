@@ -68,6 +68,10 @@ def test_root_viewer_html_endpoint(client):
     assert "text/html" in response.headers.get("content-type", "")
     assert "Personal DeepAgent" in response.text
     assert "Chunk Studio" in response.text
+    assert "step-eval" in response.text
+    assert "naive-claim-audit-container" in response.text
+    assert "deepagent-claim-audit-container" in response.text
+    assert "deepagent-stat-faithfulness" in response.text
 
 
 def test_ingest_endpoint_validation(client):
@@ -143,5 +147,28 @@ def test_arena_compare_endpoint(client):
     assert "naive_rag" in data
     assert "deepagent" in data
     assert data["deepagent"]["status"] == "SUCCESS"
+    assert data["naive_rag"]["faithfulness_score"] is not None
+    assert data["deepagent"]["faithfulness_score"] is not None
+    assert len(data["naive_rag"]["claim_verifications"]) >= 1
+    assert len(data["deepagent"]["claim_verifications"]) >= 1
+    assert data["deepagent"]["decision_engine"] == "laya_local"
+
+
+def test_arena_stream_endpoint(client):
+    import json as _json
+
+    with client.stream("POST", "/api/arena/stream", json={"query": "Compare ReAct and Reflexion", "mode": "preset"}) as resp:
+        assert resp.status_code == 200
+        assert "text/event-stream" in resp.headers.get("content-type", "")
+        events = []
+        for line in resp.iter_lines():
+            if line.startswith("data:"):
+                events.append(_json.loads(line[5:].strip()))
+
+    assert any(e.get("event") == "step" and e.get("side") == "naive" for e in events)
+    assert any(e.get("event") == "step" and e.get("side") == "deepagent" for e in events)
+    complete_events = [e for e in events if e.get("event") == "complete"]
+    assert len(complete_events) == 1
+    assert complete_events[0]["data"]["deepagent"]["status"] == "SUCCESS"
 
 

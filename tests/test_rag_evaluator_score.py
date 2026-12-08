@@ -68,3 +68,8 @@ def test_evaluate_faithfulness_jev_choice_diagnosis():
     assert result.score == 0.5
     assert len(result.unsupported_claims) == 1
     assert result.unsupported_claims[0].category == "unsupported_hallucination"
+    assert len(result.verifications) == 2
+    assert result.verifications[0].confidence == 0.95
+    assert result.verifications[1].confidence == 0.15
+    assert result.engine == "jev_cloud"
+    assert result.elapsed_ms is not None

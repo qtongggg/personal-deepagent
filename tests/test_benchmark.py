@@ -128,3 +128,105 @@ def test_run_benchmark_suite_file_export():
             assert "# Benchmark Report" in md_content
             assert "Standard Naive RAG" in md_content
             assert "Personal DeepAgent with Skills" in md_content
+
+
+def test_benchmark_parallel_eval_and_self_healing(monkeypatch):
+    """Verify Naive RAG and DeepAgent record parallel claim audits and DeepAgent self-heals unsupported claims."""
+    from unittest.mock import MagicMock
+    from langchain_core.messages import AIMessage, ToolMessage
+    import scripts.benchmark_comparison as bc
+    from src.utils.rag_evaluator import ClaimVerification, FaithfulnessResult
+
+    # Test Naive RAG parallel eval capture
+    naive_faith = FaithfulnessResult(
+        score=0.5,
+        total_claims=2,
+        supported_claims=1,
+        unsupported_claims=[
+            ClaimVerification(
+                statement="Unsupported claim",
+                supported=False,
+                reason="laya_local confidence: 10.0% [unsupported_hallucination]",
+                category="unsupported_hallucination",
+                confidence=0.10,
+            )
+        ],
+        verifications=[
+            ClaimVerification(
+                statement="Supported claim",
+                supported=True,
+                reason="laya_local confidence: 92.0% [fully_substantiated]",
+                category="fully_substantiated",
+                confidence=0.92,
+            ),
+            ClaimVerification(
+                statement="Unsupported claim",
+                supported=False,
+                reason="laya_local confidence: 10.0% [unsupported_hallucination]",
+                category="unsupported_hallucination",
+                confidence=0.10,
+            ),
+        ],
+        engine="laya_local",
+        elapsed_ms=27.5,
+    )
+
+    monkeypatch.setattr(bc, "_run_parallel_claim_audit", lambda text, ctx, model=None: naive_faith)
+    mock_naive = MockChatModel(responses=["Supported claim. Unsupported claim."])
+    naive_res = bc.run_naive_rag("Test query", model=mock_naive, top_k=2)
+
+    assert naive_res.faithfulness_score == 0.5
+    assert naive_res.decision_engine == "laya_local"
+    assert naive_res.decision_elapsed_ms == 27.5
+    assert len(naive_res.claim_verifications) == 2
+    assert any(s.get("name") == "parallel_eval" for s in naive_res.execution_steps)
+
+    # Test DeepAgent self-healing trigger + re-audit
+    healed_faith = FaithfulnessResult(
+        score=1.0,
+        total_claims=1,
+        supported_claims=1,
+        unsupported_claims=[],
+        verifications=[
+            ClaimVerification(
+                statement="Grounded claim",
+                supported=True,
+                reason="laya_local confidence: 96.0% [fully_substantiated]",
+                category="fully_substantiated",
+                confidence=0.96,
+            )
+        ],
+        engine="laya_local",
+        elapsed_ms=31.0,
+    )
+    audit_calls = iter([naive_faith, healed_faith])
+    monkeypatch.setattr(bc, "_run_parallel_claim_audit", lambda text, ctx, model=None: next(audit_calls))
+
+    mock_agent = MagicMock()
+    mock_agent.invoke.side_effect = [
+        {
+            "messages": [
+                ToolMessage(
+                    name="knowledge_retriever",
+                    tool_call_id="c1",
+                    content='[{"document_name": "ReAct", "chunk_id": "ch1", "chunk_content": "Grounded claim evidence."}]',
+                ),
+                AIMessage(content="Supported claim. Unsupported claim."),
+            ]
+        },
+        {
+            "messages": [
+                AIMessage(content="Grounded claim."),
+            ]
+        },
+    ]
+    monkeypatch.setattr(bc, "create_deep_research_agent", lambda model=None: mock_agent)
+
+    deep_res = bc.run_deepagent_benchmark("Test query", model=MockChatModel())
+    assert deep_res.self_healing_applied is True
+    assert deep_res.verified_by_decision_engine is True
+    assert deep_res.faithfulness_score == 1.0
+    assert deep_res.decision_engine == "laya_local"
+    assert "Grounded claim." in deep_res.response_text
+    assert len(deep_res.claim_verifications) == 1
+    assert any(s.get("name") == "parallel_eval" for s in deep_res.execution_steps)

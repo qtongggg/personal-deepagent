@@ -50,6 +50,10 @@ def predict_laya(state: str, questions: Dict[str, Any], device: Optional[str] = 
         t0 = time.perf_counter()
         raw_res = router.predict(state, questions)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        print(
+            f"[DECISION:LAYA] questions={len(questions)} state_chars={len(state)} elapsed_ms={elapsed_ms:.1f}",
+            flush=True,
+        )
         
         # Standardize answers dictionary
         # Laya returns raw dictionary containing questions as keys or inside 'answers'
@@ -98,10 +102,24 @@ def predict_jev(state: str, questions: Dict[str, Any], api_key: Optional[str] = 
     if not key:
         return None
 
+    # Normalize choice questions for Jev API (requires 'criteria' as a dict)
+    normalized_questions: Dict[str, Any] = {}
+    for q_id, q_cfg in questions.items():
+        if isinstance(q_cfg, dict) and q_cfg.get("type") == "choice":
+            cfg = dict(q_cfg)
+            crit = cfg.get("criteria") or cfg.pop("options", None)
+            if isinstance(crit, list):
+                cfg["criteria"] = {str(item): str(item) for item in crit}
+            elif isinstance(crit, dict):
+                cfg["criteria"] = crit
+            normalized_questions[q_id] = cfg
+        else:
+            normalized_questions[q_id] = q_cfg
+
     payload = {
         "model": "jev-latest",
         "state": state,
-        "questions": questions
+        "questions": normalized_questions
     }
 
     req = urllib.request.Request(

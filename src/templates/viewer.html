@@ -213,13 +213,13 @@
           </button>
         </div>
         <div class="text-[11px] text-zinc-500 font-mono">
-          Parallel Hybrid Search • FlashRank Cross-Encoder
+          Parallel Hybrid Search • FlashRank • System-1 Claim Eval
         </div>
       </div>
 
       <!-- Compact 1-Line Execution Stepper -->
       <div id="arena-stepper" class="hidden pt-1.5 border-t border-zinc-800">
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-1.5 text-[11px] font-mono">
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-1.5 text-[11px] font-mono">
           <div id="step-planner" class="bg-zinc-800/60 border border-zinc-700/50 px-2 py-0.5 rounded flex items-center gap-1.5 text-zinc-400">
             <span class="step-icon">⏳</span> <span>1. To-Do Planner</span>
           </div>
@@ -231,6 +231,9 @@
           </div>
           <div id="step-scratchpad" class="bg-zinc-800/60 border border-zinc-700/50 px-2 py-0.5 rounded flex items-center gap-1.5 text-zinc-400">
             <span class="step-icon">⏳</span> <span>4. Synthesis</span>
+          </div>
+          <div id="step-eval" class="bg-zinc-800/60 border border-zinc-700/50 px-2 py-0.5 rounded flex items-center gap-1.5 text-zinc-400">
+            <span class="step-icon">⏳</span> <span>5. Parallel Eval &amp; Heal</span>
           </div>
         </div>
       </div>
@@ -245,7 +248,7 @@
         <div class="bg-zinc-900/80 border-b border-zinc-800 px-3.5 py-2 flex items-center justify-between">
           <div>
             <h3 class="font-semibold text-zinc-100 text-xs sm:text-sm">Approach A: Standard Naive RAG</h3>
-            <p class="text-[11px] text-zinc-500">Single vector search (top_k=5)</p>
+            <p class="text-[11px] text-zinc-500">Single vector search (top_k=5) + System-1 audit</p>
           </div>
           <span id="naive-status-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
             STANDBY
@@ -253,16 +256,23 @@
         </div>
 
         <!-- Telemetry Metrics Bar -->
-        <div class="bg-[#0c0c0e] border-b border-zinc-800/80 px-3.5 py-1.5 flex flex-wrap gap-3 text-[11px] font-mono text-zinc-400">
+        <div class="bg-[#0c0c0e] border-b border-zinc-800/80 px-3.5 py-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono text-zinc-400">
           <div><span>Latency:</span> <strong id="naive-stat-latency" class="text-zinc-400">-</strong></div>
           <div class="text-zinc-700">|</div>
           <div><span>Chunks:</span> <strong id="naive-stat-chunks" class="text-zinc-400">-</strong></div>
           <div class="text-zinc-700">|</div>
           <div><span>Tokens:</span> <strong id="naive-stat-tokens" class="text-zinc-400">-</strong></div>
+          <div class="text-zinc-700">|</div>
+          <div><span>Faithfulness:</span> <strong id="naive-stat-faithfulness" class="text-zinc-400">-</strong></div>
+          <div class="text-zinc-700">|</div>
+          <div><span>Engine:</span> <strong id="naive-stat-engine" class="text-zinc-400">-</strong></div>
         </div>
 
         <!-- Collapsible Thinking Process & Execution Procedure Drawer -->
         <div id="naive-trace-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
+
+        <!-- Collapsible Parallel Claim Audit Drawer -->
+        <div id="naive-claim-audit-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
 
         <!-- Output Content Box -->
         <div class="p-3.5 overflow-y-auto max-h-[580px] text-xs sm:text-sm prose-content leading-relaxed text-zinc-300" id="naive-output-box">
@@ -281,7 +291,7 @@
               <span>Approach B: Personal DeepAgent</span>
               <span class="text-[10px] bg-blue-950 text-blue-400 border border-blue-800/60 px-1.5 py-0.2 rounded font-mono">Parallel</span>
             </h3>
-            <p class="text-[11px] text-zinc-400">Hybrid Search + FlashRank Cross-Encoder Reranker</p>
+            <p class="text-[11px] text-zinc-400">Hybrid Search + FlashRank + Parallel System-1 Self-Healing</p>
           </div>
           <span id="deepagent-status-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
             STANDBY
@@ -289,16 +299,23 @@
         </div>
 
         <!-- Telemetry Metrics Bar -->
-        <div class="bg-[#0c0c0e] border-b border-zinc-800/80 px-3.5 py-1.5 flex flex-wrap gap-3 text-[11px] font-mono text-zinc-400">
+        <div class="bg-[#0c0c0e] border-b border-zinc-800/80 px-3.5 py-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono text-zinc-400">
           <div><span>Latency:</span> <strong id="deepagent-stat-latency" class="text-zinc-400">-</strong></div>
           <div class="text-zinc-700">|</div>
           <div><span>Chunks:</span> <strong id="deepagent-stat-chunks" class="text-zinc-400">-</strong></div>
           <div class="text-zinc-700">|</div>
           <div><span>Tokens:</span> <strong id="deepagent-stat-tokens" class="text-zinc-400">-</strong></div>
+          <div class="text-zinc-700">|</div>
+          <div><span>Faithfulness:</span> <strong id="deepagent-stat-faithfulness" class="text-zinc-400">-</strong></div>
+          <div class="text-zinc-700">|</div>
+          <div><span>Engine:</span> <strong id="deepagent-stat-engine" class="text-zinc-400">-</strong></div>
         </div>
 
         <!-- Collapsible Thinking Process & Execution Procedure Drawer -->
         <div id="deepagent-trace-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
+
+        <!-- Collapsible Parallel Claim Audit Drawer -->
+        <div id="deepagent-claim-audit-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
 
         <!-- Output Content Box -->
         <div class="p-3.5 overflow-y-auto max-h-[580px] text-xs sm:text-sm prose-content leading-relaxed text-zinc-100" id="deepagent-output-box">
@@ -485,7 +502,7 @@
       runBtn.disabled = true;
       stepper.classList.remove("hidden");
 
-      // Hide and clear previous procedural traces
+      // Hide and clear previous procedural traces and claim audits
       const naiveTraceEl = document.getElementById("naive-trace-container");
       if (naiveTraceEl) {
         naiveTraceEl.classList.add("hidden");
@@ -496,18 +513,45 @@
         deepTraceEl.classList.add("hidden");
         deepTraceEl.innerHTML = "";
       }
+      const naiveAuditEl = document.getElementById("naive-claim-audit-container");
+      if (naiveAuditEl) {
+        naiveAuditEl.classList.add("hidden");
+        naiveAuditEl.innerHTML = "";
+      }
+      const deepAuditEl = document.getElementById("deepagent-claim-audit-container");
+      if (deepAuditEl) {
+        deepAuditEl.classList.add("hidden");
+        deepAuditEl.innerHTML = "";
+      }
+
+      // Reset telemetry bars and set active running badges immediately
+      ["naive", "deepagent"].forEach(prefix => {
+        ["latency", "chunks", "tokens", "faithfulness", "engine"].forEach(metric => {
+          const el = document.getElementById(`${prefix}-stat-${metric}`);
+          if (el) {
+            el.innerText = "-";
+            el.className = "text-zinc-400";
+          }
+        });
+      });
+      const naiveBadge = document.getElementById("naive-status-badge");
+      naiveBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-blue-400 border border-blue-800/40 animate-pulse";
+      naiveBadge.innerText = "RUNNING ⚡";
+      const deepBadge = document.getElementById("deepagent-status-badge");
+      deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-emerald-400 border border-emerald-800/40 animate-pulse";
+      deepBadge.innerText = "THINKING ⚡";
 
       // Show clean generating / waiting state in both output boxes
       document.getElementById("naive-output-box").innerHTML = `
         <div class="h-44 flex flex-col items-center justify-center text-zinc-500 text-xs space-y-2.5">
           <svg class="w-5 h-5 animate-spin text-zinc-500" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-          <span class="font-mono text-zinc-400">Retrieving single-shot vector candidates...</span>
+          <span id="naive-live-status" class="font-mono text-zinc-400">Retrieving single-shot vector candidates...</span>
         </div>
       `;
       document.getElementById("deepagent-output-box").innerHTML = `
         <div class="h-44 flex flex-col items-center justify-center text-zinc-400 text-xs space-y-2.5">
           <svg class="w-5 h-5 animate-spin text-blue-500" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-          <span class="font-mono text-zinc-300">Running multi-hop planner & FlashRank reranker...</span>
+          <span id="deepagent-live-status" class="font-mono text-zinc-300">Running multi-hop planner &amp; System-1 parallel verification...</span>
         </div>
       `;
 
@@ -517,6 +561,7 @@
         { id: "step-sql", label: "2. DuckDB Check" },
         { id: "step-retrieval", label: "3. Hybrid Search" },
         { id: "step-scratchpad", label: "4. Synthesis" },
+        { id: "step-eval", label: "5. Parallel Eval & Heal" },
       ];
       stepIds.forEach(item => {
         const el = document.getElementById(item.id);
@@ -526,20 +571,81 @@
         }
       });
 
-      try {
-        const [fetchRes] = await Promise.all([
-          fetch("/api/arena", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ query: query, mode: "auto" }),
-          }),
-          // Minimum 1.6s delay so the user/viewer sees the pipeline stages working
-          new Promise(r => setTimeout(r, 1600))
-        ]);
-        const data = await fetchRes.json();
-        if (!fetchRes.ok) throw new Error(data.detail || "Arena execution failed");
+      const liveNaiveSteps = [];
+      const liveDeepSteps = [];
+      let completedData = null;
 
-        await renderArenaResults(data);
+      function handleLiveStep(side, stepObj) {
+        if (!stepObj) return;
+        if (side === "naive") {
+          liveNaiveSteps.push(stepObj);
+          renderExecutionSteps(liveNaiveSteps, naiveTraceEl, false);
+          const lbl = document.getElementById("naive-live-status");
+          if (lbl && stepObj.title) lbl.innerText = stepObj.title;
+        } else {
+          liveDeepSteps.push(stepObj);
+          renderExecutionSteps(liveDeepSteps, deepTraceEl, true);
+          const lbl = document.getElementById("deepagent-live-status");
+          if (lbl && stepObj.title) lbl.innerText = stepObj.title;
+
+          const stepName = stepObj.name || stepObj.type;
+          const stepMap = {
+            planner: ["step-planner", "1. To-Do Planner"],
+            sql: ["step-sql", "2. DuckDB Check"],
+            retriever: ["step-retrieval", "3. Hybrid Search"],
+            synthesis: ["step-scratchpad", "4. Synthesis"],
+            parallel_eval: ["step-eval", "5. Parallel Eval & Heal"],
+          };
+          if (stepMap[stepName]) {
+            setStepStatus(stepMap[stepName][0], true, stepMap[stepName][1], "");
+          }
+        }
+      }
+
+      try {
+        const fetchRes = await fetch("/api/arena/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: query, mode: "auto" }),
+        });
+        if (!fetchRes.ok) {
+          let errMsg = "Arena execution failed";
+          try {
+            const errJson = await fetchRes.json();
+            errMsg = errJson.detail || errMsg;
+          } catch (_) {}
+          throw new Error(errMsg);
+        }
+
+        const reader = fetchRes.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith("data:")) continue;
+            const jsonStr = line.slice(5).trim();
+            if (!jsonStr) continue;
+            const payload = JSON.parse(jsonStr);
+            if (payload.event === "step") {
+              handleLiveStep(payload.side, payload.step);
+            } else if (payload.event === "complete") {
+              completedData = payload.data;
+            } else if (payload.event === "error") {
+              throw new Error(payload.detail || "Arena stream error");
+            }
+          }
+        }
+
+        if (!completedData) throw new Error("Arena stream ended without final result.");
+        await renderArenaResults(completedData);
       } catch (err) {
         alert("Arena error: " + err.message);
       } finally {
@@ -549,18 +655,21 @@
       }
     }
 
-    function updateStepperFromResults(deepSteps) {
+    function updateStepperFromResults(deepSteps, deepData) {
       const stepNames = (deepSteps || []).map(s => s.name || s.type);
-      
+      const deep = deepData || {};
+
       const hasPlanner = stepNames.includes("planner");
       const hasSql = stepNames.includes("sql");
       const hasRetriever = stepNames.includes("retriever");
       const hasSynthesis = stepNames.includes("synthesis") || (deepSteps && deepSteps.length > 0);
+      const hasEval = stepNames.includes("parallel_eval") || deep.faithfulness_score != null || Boolean(deep.verified_by_decision_engine) || Boolean(deep.self_healing_applied);
 
       setStepStatus("step-planner", hasPlanner, "1. To-Do Planner", "Direct");
       setStepStatus("step-sql", hasSql, "2. DuckDB Check", "Direct");
       setStepStatus("step-retrieval", hasRetriever, "3. Hybrid Search", "Retrieved");
       setStepStatus("step-scratchpad", hasSynthesis, "4. Synthesis", "Completed");
+      setStepStatus("step-eval", hasEval, deep.self_healing_applied ? "5. Self-Healed ↻" : "5. Parallel Eval & Heal", "Skipped");
     }
 
     function setStepStatus(stepId, executed, label, skippedReason) {
@@ -682,17 +791,142 @@
       `;
     }
 
+    function formatDecisionEngineLabel(engine, elapsedMs) {
+      if (!engine) return "-";
+      const map = {
+        laya_local: "Laya Local",
+        jev_cloud: "Jev Cloud",
+        llm_judge: "LLM Judge",
+      };
+      const base = map[engine] || engine;
+      if (elapsedMs != null && !Number.isNaN(Number(elapsedMs))) {
+        return `${base} (${Math.round(Number(elapsedMs))}ms)`;
+      }
+      return base;
+    }
+
+    function applyFaithfulnessTelemetry(elId, score) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      if (score == null || Number.isNaN(Number(score))) {
+        el.innerText = "-";
+        el.className = "text-zinc-400";
+        return;
+      }
+      const pct = Math.round(Number(score) * 100);
+      el.innerText = `${pct}%`;
+      if (pct >= 80) {
+        el.className = "text-emerald-400";
+      } else if (pct >= 50) {
+        el.className = "text-amber-400";
+      } else {
+        el.className = "text-red-400";
+      }
+    }
+
+    function renderClaimAudit(resultObj, containerEl, isDeepAgent) {
+      if (!containerEl) return;
+      const res = resultObj || {};
+      const claims = Array.isArray(res.claim_verifications) ? res.claim_verifications : [];
+      const hasScore = res.faithfulness_score != null && !Number.isNaN(Number(res.faithfulness_score));
+
+      if (claims.length === 0 && !hasScore) {
+        containerEl.classList.add("hidden");
+        containerEl.innerHTML = "";
+        return;
+      }
+
+      containerEl.classList.remove("hidden");
+      const total = claims.length;
+      const supportedCount = claims.filter(c => c.supported).length;
+      const pct = hasScore ? Math.round(Number(res.faithfulness_score) * 100) : (total > 0 ? Math.round((supportedCount / total) * 100) : 100);
+      const engineLabel = formatDecisionEngineLabel(res.decision_engine, res.decision_elapsed_ms);
+
+      const themeClass = isDeepAgent ? "border-emerald-900/50 bg-zinc-950/70" : "border-zinc-800 bg-zinc-950/70";
+      const countBadgeClass = pct >= 80
+        ? "bg-emerald-950/80 text-emerald-300 border border-emerald-800/60"
+        : pct >= 50
+          ? "bg-amber-950/80 text-amber-300 border border-amber-800/60"
+          : "bg-red-950/80 text-red-300 border border-red-800/60";
+
+      const healBadge = res.self_healing_applied
+        ? `<span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-blue-950/90 text-blue-300 border border-blue-800/60">SELF-HEALED ↻</span>`
+        : "";
+
+      const claimsHtml = claims.length > 0
+        ? claims.map(c => {
+            const ok = Boolean(c.supported);
+            const icon = ok ? "✅" : "❌";
+            const cat = c.category || (ok ? "fully_substantiated" : "unsupported_hallucination");
+            let catStyle = "bg-emerald-950/60 text-emerald-300 border-emerald-800/50";
+            if (!ok || cat === "direct_contradiction" || cat === "unsupported_hallucination") {
+              catStyle = "bg-red-950/60 text-red-300 border-red-800/50";
+            } else if (cat === "subtle_extrapolation") {
+              catStyle = "bg-amber-950/60 text-amber-300 border-amber-800/50";
+            }
+            const confText = c.confidence != null && !Number.isNaN(Number(c.confidence))
+              ? `${Math.round(Number(c.confidence) * 100)}%`
+              : "";
+
+            return `
+              <div class="flex items-start justify-between gap-2.5 p-2 rounded-md border border-zinc-800/80 bg-[#0c0c0e] text-[11px]">
+                <div class="flex items-start gap-2 min-w-0">
+                  <span class="shrink-0 mt-0.5">${icon}</span>
+                  <div class="min-w-0">
+                    <div class="text-zinc-200 leading-snug break-words">${escapeHtml(c.statement || "")}</div>
+                    ${c.reason ? `<div class="text-[10px] text-zinc-500 font-mono mt-0.5">${escapeHtml(c.reason)}</div>` : ""}
+                  </div>
+                </div>
+                <div class="flex flex-col items-end gap-1 shrink-0 font-mono">
+                  ${confText ? `<span class="text-[10px] text-zinc-300 font-semibold">${confText} noul</span>` : ""}
+                  <span class="text-[10px] px-1.5 py-0.2 rounded border ${catStyle}">${escapeHtml(cat)}</span>
+                </div>
+              </div>
+            `;
+          }).join("")
+        : `<div class="text-[11px] text-zinc-400 font-mono">Faithfulness score recorded (${pct}%) via ${escapeHtml(engineLabel)}.</div>`;
+
+      const summaryCount = total > 0 ? `${supportedCount}/${total} substantiated (${pct}%)` : `${pct}% faithfulness`;
+
+      containerEl.innerHTML = `
+        <details open class="group border rounded-lg ${themeClass} overflow-hidden">
+          <summary class="cursor-pointer px-3 py-1.5 flex items-center justify-between gap-2 text-xs font-medium text-zinc-200 hover:text-white select-none transition bg-zinc-900/60 hover:bg-zinc-800/60">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-semibold flex items-center gap-1.5">
+                <span>🧪</span>
+                <span>Parallel Claim Audit</span>
+              </span>
+              <span class="text-[10px] font-mono px-1.5 py-0.2 rounded ${countBadgeClass}">${summaryCount}</span>
+              ${healBadge}
+            </div>
+            <div class="flex items-center gap-2 text-[11px] text-zinc-400 font-mono shrink-0">
+              <span class="hidden sm:inline text-zinc-500">${escapeHtml(engineLabel)}</span>
+              <span class="group-open:hidden">Show claims ▼</span>
+              <span class="hidden group-open:inline">Hide claims ▲</span>
+            </div>
+          </summary>
+          <div class="px-3 py-2.5 border-t border-zinc-800/80 space-y-1.5">
+            ${claimsHtml}
+          </div>
+        </details>
+      `;
+    }
+
     async function renderArenaResults(data) {
       // 1. Prepare Telemetry
       const naive = data.naive_rag || {};
       document.getElementById("naive-stat-latency").innerText = naive.latency_seconds ? naive.latency_seconds.toFixed(2) + "s" : "-";
       document.getElementById("naive-stat-chunks").innerText = (naive.chunks_retrieved || 5) + " chunks";
       document.getElementById("naive-stat-tokens").innerText = (naive.total_tokens || 0).toLocaleString();
+      applyFaithfulnessTelemetry("naive-stat-faithfulness", naive.faithfulness_score);
+      document.getElementById("naive-stat-engine").innerText = formatDecisionEngineLabel(naive.decision_engine, naive.decision_elapsed_ms);
 
       const deep = data.deepagent || {};
       document.getElementById("deepagent-stat-latency").innerText = deep.latency_seconds ? deep.latency_seconds.toFixed(2) + "s" : "-";
       document.getElementById("deepagent-stat-chunks").innerText = (deep.chunks_retrieved || 32) + " (Top-4 Hybrid)";
       document.getElementById("deepagent-stat-tokens").innerText = (deep.total_tokens || 0).toLocaleString();
+      applyFaithfulnessTelemetry("deepagent-stat-faithfulness", deep.faithfulness_score);
+      document.getElementById("deepagent-stat-engine").innerText = formatDecisionEngineLabel(deep.decision_engine, deep.decision_elapsed_ms);
 
       // Render Thinking Process & Execution Procedure Drawers
       const naiveSteps = naive.execution_steps || [];
@@ -700,8 +934,12 @@
       renderExecutionSteps(naiveSteps, document.getElementById("naive-trace-container"), false);
       renderExecutionSteps(deepSteps, document.getElementById("deepagent-trace-container"), true);
 
+      // Render Parallel Claim Audit Drawers
+      renderClaimAudit(naive, document.getElementById("naive-claim-audit-container"), false);
+      renderClaimAudit(deep, document.getElementById("deepagent-claim-audit-container"), true);
+
       // Dynamically update top stepper to reflect actual pipeline path executed
-      updateStepperFromResults(deepSteps);
+      updateStepperFromResults(deepSteps, deep);
 
       // Set active streaming badges
       const naiveBadge = document.getElementById("naive-status-badge");
@@ -724,6 +962,9 @@
         if (isFailed) {
           naiveBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-red-950/60 text-red-400 border border-red-800/50";
           naiveBadge.innerText = "FAILED ❌ (Missed Reflexion)";
+        } else if (naive.faithfulness_score != null && Number(naive.faithfulness_score) < 0.80) {
+          naiveBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-amber-950/60 text-amber-400 border border-amber-800/50";
+          naiveBadge.innerText = `UNGROUNDED ⚠️ (${Math.round(Number(naive.faithfulness_score) * 100)}%)`;
         } else {
           naiveBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-amber-950/60 text-amber-400 border border-amber-800/50";
           naiveBadge.innerText = "PARTIAL ⚠️";
@@ -734,8 +975,16 @@
         const deepBox = document.getElementById("deepagent-output-box");
         await streamMarkdown(deepBox, deepText, 6, 20);
         
-        deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800/50";
-        deepBadge.innerText = "SUCCESS ✅ (Multi-Hop Grounded)";
+        if (deep.self_healing_applied) {
+          deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-blue-950/70 text-blue-300 border border-blue-700/60";
+          deepBadge.innerText = "SELF-HEALED ✅ (Verified)";
+        } else if (deep.verified_by_decision_engine) {
+          deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800/50";
+          deepBadge.innerText = "VERIFIED ✅ (System-1 Clean)";
+        } else {
+          deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800/50";
+          deepBadge.innerText = "SUCCESS ✅ (Multi-Hop Grounded)";
+        }
       };
 
       await Promise.all([streamNaive(), streamDeep()]);

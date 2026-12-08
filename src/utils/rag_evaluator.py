@@ -29,6 +29,7 @@ class ClaimVerification(BaseModel):
     supported: bool
     reason: str
     category: Optional[str] = None
+    confidence: Optional[float] = None
 
 
 class FaithfulnessResult(BaseModel):
@@ -36,6 +37,9 @@ class FaithfulnessResult(BaseModel):
     total_claims: int
     supported_claims: int
     unsupported_claims: List[ClaimVerification] = Field(default_factory=list)
+    verifications: List[ClaimVerification] = Field(default_factory=list)
+    engine: Optional[str] = None
+    elapsed_ms: Optional[float] = None
 
 
 class RelevanceResult(BaseModel):
@@ -89,9 +93,15 @@ def extract_atomic_statements(text: str, model: Optional[BaseChatModel] = None) 
     if not text or len(text.strip()) < 10:
         return []
 
+    clean_text = text[:3000].strip()
+
+    # Do not consume queued responses from MockChatModel during claim decomposition
+    if model is not None and getattr(model, "_llm_type", "") == "mock-chat-model":
+        sentences = re.split(r"(?<=[.!?])\s+", clean_text)
+        return [s.strip() for s in sentences if len(s.strip()) > 15][:12]
+
     active_model = model or get_default_model()
     # Limit text length to avoid token blowup
-    clean_text = text[:3000].strip()
 
     prompt = f"""You are a linguistic evaluator analyzing an AI response.
 Your task is to decompose the following text into individual, atomic factual statements.
@@ -133,20 +143,30 @@ def evaluate_faithfulness_jev(
     Evaluates all atomic claims concurrently in a single parallel pass via the 'noul' boolean primitive.
     Sub-500ms latency with zero output token fees ($0.042 / 1M input tokens).
     """
-    key = api_key or os.environ.get("JEV_API_KEY", "").strip()
+    key = (api_key or os.environ.get("JEV_API_KEY", "")).strip()
     if not key:
         try:
             from src.config import get_settings
             key = (get_settings().JEV_API_KEY or "").strip()
         except Exception:
             pass
-    if not key:
-        raise ValueError("JEV_API_KEY not configured.")
 
     if not response_text:
         return FaithfulnessResult(score=1.0, total_claims=0, supported_claims=0)
 
-    combined_context = "\n---\n".join(c.strip() for c in retrieved_contexts if c.strip())[:30000]
+    default_engine = os.environ.get("DECISION_ENGINE") or "auto"
+    prefer_engine = os.environ.get("EVAL_DECISION_ENGINE", default_engine)
+    use_single_choice_pass = prefer_engine.lower() == "laya"
+
+    # Distribute context budget across all retrieved chunks so multi-paper comparisons
+    # don't truncate the second paper; keep a tighter cap only for local CPU Laya.
+    max_ctx_chars = 2500 if use_single_choice_pass else 20000
+    non_empty_contexts = [c.strip() for c in retrieved_contexts if c and c.strip()]
+    if not non_empty_contexts:
+        return FaithfulnessResult(score=1.0, total_claims=0, supported_claims=0)
+
+    per_chunk_chars = max(500, max_ctx_chars // len(non_empty_contexts))
+    combined_context = "\n---\n".join(c[:per_chunk_chars] for c in non_empty_contexts)[:max_ctx_chars]
     if not combined_context.strip():
         return FaithfulnessResult(score=1.0, total_claims=0, supported_claims=0)
 
@@ -154,16 +174,22 @@ def evaluate_faithfulness_jev(
     if not claims:
         return FaithfulnessResult(score=1.0, total_claims=0, supported_claims=0)
 
-    claims_sample = claims[:10]
+    claims_sample = claims[:4] if use_single_choice_pass else claims[:6]
     questions = {}
     for idx, c in enumerate(claims_sample):
-        questions[f"claim_{idx}"] = {
-            "type": "noul",
-            "instructions": f"Does the text substantiate the statement: '{c}'?"
-        }
+        if not use_single_choice_pass:
+            questions[f"claim_{idx}"] = {
+                "type": "noul",
+                "instructions": f"Does the text substantiate the statement: '{c}'?"
+            }
         questions[f"claim_{idx}_cat"] = {
             "type": "choice",
-            "options": ["fully_substantiated", "subtle_extrapolation", "direct_contradiction", "unsupported_hallucination"],
+            "criteria": {
+                "fully_substantiated": "Directly stated or logically synthesized from the context.",
+                "subtle_extrapolation": "Partially supported, but stretches beyond the context.",
+                "direct_contradiction": "Explicitly contradicts facts in the context.",
+                "unsupported_hallucination": "No supporting basis in the context.",
+            },
             "instructions": f"Classify the exact factual relationship between the statement '{c}' and the context."
         }
 
@@ -172,25 +198,44 @@ def evaluate_faithfulness_jev(
     dec_res = execute_decision(
         state=combined_context,
         questions=questions,
-        prefer_engine=os.environ.get("EVAL_DECISION_ENGINE", "auto"),
-        api_key=key
+        prefer_engine=prefer_engine,
+        api_key=key or None
     )
     answers = dec_res.get("answers", {})
     engine_name = dec_res.get("engine", "decision_model")
+    elapsed_ms = dec_res.get("elapsed_ms")
     if not answers:
         raise ValueError("Decision engine returned empty answers.")
 
     verifications = []
     for idx, c in enumerate(claims_sample):
         q_ans = answers.get(f"claim_{idx}", {})
-        prob = float(q_ans.get("noul", 0.0))
-        supported = prob >= 0.50
-        
         cat_ans = answers.get(f"claim_{idx}_cat", {})
-        choice_verdict = cat_ans.get("choice") or ("fully_substantiated" if supported else "unsupported_hallucination")
+        probs = cat_ans.get("probabilities") or {}
+        choice_verdict = cat_ans.get("choice") or (
+            "fully_substantiated" if float(q_ans.get("noul", 0.0)) >= 0.50 else "unsupported_hallucination"
+        )
+        if "noul" in q_ans:
+            prob = float(q_ans["noul"])
+        elif probs and choice_verdict in probs:
+            prob = float(probs[choice_verdict])
+        else:
+            prob = 1.0 if choice_verdict == "fully_substantiated" else 0.0
+
+        supported = (choice_verdict == "fully_substantiated") or (
+            prob >= 0.50 and choice_verdict not in ("direct_contradiction", "unsupported_hallucination")
+        )
         
         reason = f"{engine_name} confidence: {prob*100:.1f}% [{choice_verdict}]"
-        verifications.append(ClaimVerification(statement=c, supported=supported, reason=reason, category=choice_verdict))
+        verifications.append(
+            ClaimVerification(
+                statement=c,
+                supported=supported,
+                reason=reason,
+                category=choice_verdict,
+                confidence=round(prob, 4),
+            )
+        )
 
 
     total = len(verifications)
@@ -202,7 +247,10 @@ def evaluate_faithfulness_jev(
         score=score,
         total_claims=total,
         supported_claims=supported_cnt,
-        unsupported_claims=unsupported
+        unsupported_claims=unsupported,
+        verifications=verifications,
+        engine=engine_name,
+        elapsed_ms=round(float(elapsed_ms), 2) if elapsed_ms is not None else None,
     )
 
 
@@ -282,7 +330,9 @@ Output STRICTLY valid JSON with the format:
                 score=score,
                 total_claims=total,
                 supported_claims=supported,
-                unsupported_claims=unsupported
+                unsupported_claims=unsupported,
+                verifications=verifications,
+                engine="llm_judge",
             )
     except Exception as e:
         logger.warning(f"Faithfulness LLM evaluation failed ({e}), using heuristic.")

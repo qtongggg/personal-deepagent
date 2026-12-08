@@ -1,11 +1,15 @@
 from collections import Counter
+import json
 import logging
 import os
+import queue
+import threading
+import time
 from typing import Any, Dict, List, Optional
 import urllib.error
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from src.utils.chroma import get_chroma_client
 from src.skills.catalog_skill import query_catalog_sql
@@ -221,6 +225,28 @@ class ArenaResponse(BaseModel):
     speedup_ratio: float
 
 
+def _find_cached_arena_preset(clean_q: str, mode: str) -> Optional[ArenaResponse]:
+    """Return a matching cached benchmark preset if mode allows and query matches."""
+    benchmark_json_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "benchmark_results.json")
+    if mode not in ("auto", "preset") or not os.path.exists(benchmark_json_path):
+        return None
+    try:
+        with open(benchmark_json_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        clean_lower = clean_q.lower()
+        for item in data:
+            item_q = item.get("query", "").lower()
+            if clean_lower in item_q or item_q in clean_lower:
+                return ArenaResponse(**item)
+            if "react" in clean_lower and "reflexion" in clean_lower and "react" in item_q:
+                return ArenaResponse(**item)
+            if "toolformer" in clean_lower and "toolformer" in item_q:
+                return ArenaResponse(**item)
+    except Exception as e:
+        logger.warning(f"Error reading cached benchmark results: {e}")
+    return None
+
+
 @app.post("/api/arena", response_model=ArenaResponse)
 def arena_compare_endpoint(req: ArenaRequest) -> ArenaResponse:
     """Run or fetch a head-to-head comparison between Naive RAG and DeepAgent."""
@@ -228,25 +254,69 @@ def arena_compare_endpoint(req: ArenaRequest) -> ArenaResponse:
     if not clean_q:
         raise HTTPException(status_code=400, detail="Query cannot be empty.")
 
-    benchmark_json_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "benchmark_results.json")
-    if req.mode in ("auto", "preset") and os.path.exists(benchmark_json_path):
-        try:
-            import json
-            with open(benchmark_json_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            for item in data:
-                item_q = item.get("query", "").lower()
-                clean_lower = clean_q.lower()
-                if clean_lower in item_q or item_q in clean_lower:
-                    return ArenaResponse(**item)
-                if "react" in clean_lower and "reflexion" in clean_lower and "react" in item_q:
-                    return ArenaResponse(**item)
-                if "toolformer" in clean_lower and "toolformer" in item_q:
-                    return ArenaResponse(**item)
-        except Exception as e:
-            logger.warning(f"Error reading cached benchmark results: {e}")
+    cached = _find_cached_arena_preset(clean_q, req.mode)
+    if cached is not None:
+        return cached
 
     from scripts.benchmark_comparison import compare_approaches
     comp = compare_approaches(scenario_name="Live Arena Query", query=clean_q)
     return ArenaResponse(**comp.model_dump())
+
+
+@app.post("/api/arena/stream")
+def arena_stream_endpoint(req: ArenaRequest) -> StreamingResponse:
+    """Stream live thinking steps and parallel evaluation updates via Server-Sent Events (SSE)."""
+    clean_q = req.query.strip()
+    if not clean_q:
+        raise HTTPException(status_code=400, detail="Query cannot be empty.")
+
+    def _sse(payload: Dict[str, Any]) -> str:
+        return f"data: {json.dumps(payload, default=str)}\n\n"
+
+    cached = _find_cached_arena_preset(clean_q, req.mode)
+    if cached is not None:
+        print(f"[API:/api/arena/stream] preset match for query={clean_q[:80]!r}", flush=True)
+        def preset_generator():
+            for step in cached.naive_rag.get("execution_steps", []):
+                yield _sse({"event": "step", "side": "naive", "step": step})
+                time.sleep(0.12)
+            for step in cached.deepagent.get("execution_steps", []):
+                yield _sse({"event": "step", "side": "deepagent", "step": step})
+                time.sleep(0.16)
+            yield _sse({"event": "complete", "data": cached.model_dump()})
+
+        return StreamingResponse(preset_generator(), media_type="text/event-stream")
+
+    print(f"[API:/api/arena/stream] live run for query={clean_q[:80]!r}", flush=True)
+    event_queue: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
+
+    def _worker() -> None:
+        try:
+            from scripts.benchmark_comparison import compare_approaches
+            comp = compare_approaches(
+                scenario_name="Live Arena Query",
+                query=clean_q,
+                on_event=lambda ev: event_queue.put(ev),
+            )
+            event_queue.put({"event": "complete", "data": comp.model_dump()})
+        except Exception as exc:
+            logger.error(f"Live Arena stream error: {exc}", exc_info=True)
+            event_queue.put({"event": "error", "detail": str(exc)})
+        finally:
+            event_queue.put(None)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    def live_generator():
+        while True:
+            try:
+                item = event_queue.get(timeout=15)
+            except queue.Empty:
+                yield ": keepalive\n\n"
+                continue
+            if item is None:
+                break
+            yield _sse(item)
+
+    return StreamingResponse(live_generator(), media_type="text/event-stream")
 

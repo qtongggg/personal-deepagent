@@ -114,8 +114,12 @@ def _rerank_with_jev(
 
         questions[f"cand_{idx}"] = {
             "type": "choice",
-            "options": ["strong", "partial", "wrong"],
-            "instructions": f"How well does passage [{cid}] provide factual evidence to answer: '{query[:200]}'? 'strong': directly answers core question with facts/numbers; 'partial': related topic or background without specifics; 'wrong': irrelevant or incidental match."
+            "criteria": {
+                "strong": "Directly provides empirical evidence, benchmarks, or definitions answering the query.",
+                "partial": "Related topic or background without specific details.",
+                "wrong": "Irrelevant topic, distractor, or incidental match.",
+            },
+            "instructions": f"How well does passage [{cid}] provide factual evidence to answer: '{query[:200]}'?"
         }
 
     from src.utils.decision_engine import execute_decision
@@ -123,10 +127,11 @@ def _rerank_with_jev(
     state_text = "\n\n---\n\n".join(state_parts)[:30000]
     
     try:
+        default_engine = os.environ.get("DECISION_ENGINE") or "auto"
         decision_res = execute_decision(
             state=state_text,
             questions=questions,
-            prefer_engine=os.environ.get("RERANKER_DECISION_ENGINE", "auto"),
+            prefer_engine=os.environ.get("RERANKER_DECISION_ENGINE", default_engine),
             api_key=key
         )
         answers = decision_res.get("answers", {})
