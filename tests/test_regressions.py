@@ -125,6 +125,7 @@ def test_verify_regression_case_uses_mock_fixture_when_chroma_absent(tmp_path, m
         "mock_chunks": [{"chunk_id": "c1", "chunk_content": "Toolformer uses calculator API"}],
     }
     monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("CHROMA_PERSIST_DIRECTORY", str(tmp_path / "missing_chroma"))
     monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "missing_chroma"))
     verify_regression_case(case)
 
@@ -146,6 +147,7 @@ def test_verify_regression_case_ci_missing_chroma_requires_expected_hint_match(t
     hints_file = tmp_path / "query_hints.json"
     hints_file.write_text("[]", encoding="utf-8")
     monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("CHROMA_PERSIST_DIRECTORY", str(tmp_path / "missing_chroma"))
     monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "missing_chroma"))
     monkeypatch.setenv("QUERY_HINTS_PATH", str(hints_file))
 
