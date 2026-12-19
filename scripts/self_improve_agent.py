@@ -53,6 +53,60 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parent.parent
 _ORIG_RUN_ALL_GATES = run_all_gates
+_PROGRESS_STAGES = ("claim", "worktree", "remediate", "l1", "l2", "l3_replay", "l3_pytest", "l4", "finish")
+
+
+def _write_agent_progress(
+    *,
+    ticket_id: str = "",
+    status: str = "running",
+    current_stage: str = "claim",
+    detail: str = "",
+    layer: str = "",
+    attempt: int = 0,
+    max_attempts: int = 2,
+    stage_updates: Optional[Dict[str, str]] = None,
+    reset_gates: bool = False,
+) -> None:
+    """Persist structured Agent 3 step progress when SELF_IMPROVE_PROGRESS_PATH is configured."""
+    prog_path = os.environ.get("SELF_IMPROVE_PROGRESS_PATH", "").strip()
+    if detail:
+        print(f"[agent3] {detail}", flush=True)
+    if not prog_path:
+        return
+    try:
+        data: Dict[str, Any] = {}
+        if os.path.exists(prog_path):
+            loaded = json.loads(Path(prog_path).read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        stages = {k: "pending" for k in _PROGRESS_STAGES}
+        if not reset_gates and isinstance(data.get("stages"), dict):
+            for k in _PROGRESS_STAGES:
+                if k in data["stages"]:
+                    stages[k] = str(data["stages"][k])
+        if reset_gates:
+            stages["claim"] = "done"
+            stages["worktree"] = "done"
+        if stage_updates:
+            stages.update(stage_updates)
+        if ticket_id:
+            data["ticket_id"] = ticket_id
+        data["status"] = status
+        data["current_stage"] = current_stage
+        if detail:
+            data["detail"] = detail
+        if layer:
+            data["layer"] = layer
+        if attempt:
+            data["attempt"] = attempt
+        data["max_attempts"] = max_attempts
+        data["stages"] = stages
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        Path(prog_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(prog_path).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
 
 _ESCALATION_ORDER = {
     "query_hint": "chunk_enrichment",
@@ -682,6 +736,16 @@ def process_next_ticket(
 
     decisions_text = load_decisions(host_memory_dir)
     current_layer = diagnose_fault_layer(spec_card_text, ticket, decisions_text)
+    _write_agent_progress(
+        ticket_id=ticket.ticket_id,
+        status="running",
+        current_stage="worktree",
+        detail=f"Claimed {ticket.ticket_id} (layer={current_layer}); creating isolated git worktree...",
+        layer=current_layer,
+        attempt=0,
+        max_attempts=max_attempts,
+        stage_updates={"claim": "done", "worktree": "active"},
+    )
 
     branch_name = f"self-heal/{ticket.ticket_id}"
     worktree_dir = tempfile.mkdtemp(prefix="self_heal_wt_")
@@ -724,6 +788,18 @@ def process_next_ticket(
                 git_exec(["clean", "-fd"], worktree_dir)
                 current_layer = _ESCALATION_ORDER.get(current_layer, current_layer)
 
+            _write_agent_progress(
+                ticket_id=ticket.ticket_id,
+                status="running",
+                current_stage="remediate",
+                detail=f"Attempt {attempt}/{max_attempts} (layer={current_layer}): proposing & applying patch...",
+                layer=current_layer,
+                attempt=attempt,
+                max_attempts=max_attempts,
+                stage_updates={"remediate": "active"},
+                reset_gates=True,
+            )
+
             try:
                 rem_info = _apply_remediation(
                     worktree_dir=worktree_dir,
@@ -739,14 +815,44 @@ def process_next_ticket(
             except Exception as exc:
                 last_failure = f"Remediation error ({current_layer}): {exc}"
                 logger.warning(last_failure)
+                _write_agent_progress(
+                    ticket_id=ticket.ticket_id,
+                    status="running",
+                    current_stage="remediate",
+                    detail=last_failure[:180],
+                    layer=current_layer,
+                    attempt=attempt,
+                    max_attempts=max_attempts,
+                    stage_updates={"remediate": "failed"},
+                )
                 continue
 
             if rem_info.get("applied") is False:
                 last_failure = str(rem_info.get("reason") or f"Remediation not applied ({current_layer})")
                 logger.warning(last_failure)
+                _write_agent_progress(
+                    ticket_id=ticket.ticket_id,
+                    status="running",
+                    current_stage="remediate",
+                    detail=last_failure[:180],
+                    layer=current_layer,
+                    attempt=attempt,
+                    max_attempts=max_attempts,
+                    stage_updates={"remediate": "failed"},
+                )
                 continue
 
             _upsert_worktree_regression_case(worktree_dir, ticket, current_layer, rem_info)
+            _write_agent_progress(
+                ticket_id=ticket.ticket_id,
+                status="running",
+                current_stage="l1",
+                detail=f"Attempt {attempt}/{max_attempts}: patched {rem_info.get('target_file', current_layer)}; running L1-L4 gates...",
+                layer=current_layer,
+                attempt=attempt,
+                max_attempts=max_attempts,
+                stage_updates={"remediate": "done"},
+            )
 
             gate_res = gate_exec(
                 worktree_dir,
@@ -802,6 +908,16 @@ def process_next_ticket(
 
             if not create_pr:
                 _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
+                _write_agent_progress(
+                    ticket_id=ticket.ticket_id,
+                    status="done",
+                    current_stage="finish",
+                    detail=f"VERIFIED {ticket.ticket_id} on branch {branch_name} ({str(ticket.commit_sha or '')[:7]})",
+                    layer=current_layer,
+                    attempt=ticket.attempts,
+                    max_attempts=max_attempts,
+                    stage_updates={"finish": "done"},
+                )
                 return {
                     "ticket_id": ticket.ticket_id,
                     "final_status": "VERIFIED",
@@ -886,6 +1002,16 @@ def process_next_ticket(
             ticket.pr_url = pr_url
             ticket.status = "PR_OPEN"
             _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
+            _write_agent_progress(
+                ticket_id=ticket.ticket_id,
+                status="done",
+                current_stage="finish",
+                detail=f"PR_OPEN for {ticket.ticket_id}: {pr_url}",
+                layer=current_layer,
+                attempt=ticket.attempts,
+                max_attempts=max_attempts,
+                stage_updates={"finish": "done"},
+            )
             return {
                 "ticket_id": ticket.ticket_id,
                 "final_status": "PR_OPEN",
@@ -902,6 +1028,16 @@ def process_next_ticket(
                 f"Ticket {ticket.ticket_id} ({ticket.category}) escalated to NEEDS_HUMAN after {ticket.attempts} attempt(s): {last_failure[:160]}",
                 memory_dir=host_memory_dir,
             )
+        _write_agent_progress(
+            ticket_id=ticket.ticket_id,
+            status="error",
+            current_stage="finish",
+            detail=f"NEEDS_HUMAN ({ticket.ticket_id}): {last_failure[:180]}",
+            layer=current_layer,
+            attempt=ticket.attempts,
+            max_attempts=max_attempts,
+            stage_updates={"finish": "failed"},
+        )
         return _mark_needs_human(
             tickets_path,
             ticket,
@@ -911,6 +1047,16 @@ def process_next_ticket(
         )
     except Exception as exc:
         logger.exception(f"Unexpected self-improve failure for {ticket.ticket_id}: {exc}")
+        _write_agent_progress(
+            ticket_id=ticket.ticket_id,
+            status="error",
+            current_stage="finish",
+            detail=f"Unexpected error: {exc}"[:180],
+            layer=current_layer,
+            attempt=ticket.attempts,
+            max_attempts=max_attempts,
+            stage_updates={"finish": "failed"},
+        )
         return _mark_needs_human(
             tickets_path,
             ticket,

@@ -444,12 +444,19 @@ def check_citation_integrity(trace: TaskTraceLog, catalog_titles: Iterable[str])
         return findings
 
     ref_lines: List[str] = []
-    for raw_line in answer[ref_match.end():].splitlines():
+    raw_after = answer[ref_match.end():].splitlines()
+    for idx, raw_line in enumerate(raw_after):
         stripped = raw_line.strip()
         if not stripped or stripped in ("---", "***"):
             continue
         if stripped.startswith("#"):
             break
+        if stripped.startswith("|") and stripped.endswith("|"):
+            if re.fullmatch(r"[\|\s:\-]+", stripped):
+                continue
+            next_non_empty = next((ln.strip() for ln in raw_after[idx + 1:] if ln.strip()), "")
+            if next_non_empty.startswith("|") and re.fullmatch(r"[\|\s:\-]+", next_non_empty):
+                continue
         ref_lines.append(stripped)
 
     for ref_line in ref_lines:
