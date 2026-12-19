@@ -8,6 +8,7 @@ from langchain_core.tools import tool
 from rank_bm25 import BM25Okapi
 from flashrank import Ranker, RerankRequest
 from scripts.ingest import get_chroma_client
+from src.utils.kb_sync import apply_chunk_overlays, resolve_query_hint
 
 logger = logging.getLogger(__name__)
 
@@ -390,7 +391,14 @@ def retrieve_knowledge_chunks(
     candidate_k = max(top_k * 3, 25)
     candidate_k = min(candidate_k, total_count)
 
-    fused_candidates = _stage1_hybrid_candidates(collection, query, candidate_k, where_filter=where_filter)
+    hint = resolve_query_hint(query)
+    stage1_query = query
+    if hint and hint.rewritten_query.strip():
+        rewritten = hint.rewritten_query.strip()
+        if rewritten.lower() not in query.lower():
+            stage1_query = f"{query} {rewritten}".strip()
+
+    fused_candidates = _stage1_hybrid_candidates(collection, stage1_query, candidate_k, where_filter=where_filter)
     if not fused_candidates:
         return []
 
@@ -427,7 +435,7 @@ def retrieve_knowledge_chunks(
                         merged[cid] = c
                 ranked = sorted(merged.values(), key=lambda x: float(x.get("rerank_score", 0.0)), reverse=True)[:top_k]
 
-    return ranked
+    return apply_chunk_overlays(ranked, query, collection=collection)
 
 
 @tool("knowledge_retriever")

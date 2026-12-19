@@ -12,6 +12,7 @@ def chunk_markdown(
     metadata: DocumentMetadata,
     min_words: int = 10,
     max_words: int = 800,
+    overlap_paragraphs: int = 1,
 ) -> List[IngestionChunk]:
     """Structurally chunk Markdown by headers, preserving tables and attaching breadcrumbs."""
     if not markdown_text or not markdown_text.strip():
@@ -126,8 +127,16 @@ def chunk_markdown(
                     sub_content = "\n\n".join(sub_chunk_lines).strip()
                     chunks.append(_build_chunk(chunk_index, path, sub_content))
                     chunk_index += 1
-                    sub_chunk_lines = [para]
-                    sub_count = para_words
+                    overlap_tail: List[str] = []
+                    if overlap_paragraphs > 0 and len(sub_chunk_lines) > 1:
+                        overlap_tail = list(sub_chunk_lines[-overlap_paragraphs:])
+                        while overlap_tail and (
+                            len(overlap_tail) >= len(sub_chunk_lines)
+                            or sum(_count_words(p) for p in overlap_tail) + para_words > max_words
+                        ):
+                            overlap_tail.pop(0)
+                    sub_chunk_lines = overlap_tail + [para]
+                    sub_count = sum(_count_words(p) for p in sub_chunk_lines)
                 else:
                     sub_chunk_lines.append(para)
                     sub_count += para_words
