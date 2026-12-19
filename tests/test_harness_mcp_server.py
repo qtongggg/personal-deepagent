@@ -265,6 +265,34 @@ def test_mcp_run_qa_and_self_improve_redirect_stdout(tmp_path, monkeypatch):
     assert bg_sc["pid"] == 4242
     assert "self_improve_agent.py" in " ".join(spawned["cmd"])
 
+    # Status tool surfaces live progress JSON + log_tail
+    st_with_prog = handle_jsonrpc_message({
+        "jsonrpc": "2.0", "id": 23, "method": "tools/call",
+        "params": {"name": "get_harness_status", "arguments": {}},
+    })
+    prog = st_with_prog["result"]["structuredContent"]["self_improve_progress"]
+    assert prog["ticket_id"] == "err_bg_1"
+    assert prog["status"] == "running"
+    assert prog["stages"]["claim"] == "active"
+
+    # Markdown table header inside ## References must not trigger citation_catalog_mismatch
+    from src.utils.bug_miner import check_citation_integrity
+    tbl_trace = TaskTraceLog(
+        run_id="r_tbl",
+        timestamp="2026-12-19T00:00:00Z",
+        query="what is ReAct",
+        citation_verified=True,
+        observed_chunks=[{"document_name": "ICLR_2023_REACT"}],
+        final_answer=(
+            "ReAct interleaves reasoning and acting.\n\n"
+            "## References\n"
+            "| Field | Value |\n"
+            "| --- | --- |\n"
+            "| **Document** | ICLR_2023_REACT |\n"
+        ),
+    )
+    assert check_citation_integrity(tbl_trace, ["REACT: Synergizing Reasoning and Acting"]) == []
+
 
 def test_mcp_resources_and_open_harness_board(tmp_path, monkeypatch):
     from scripts.harness_mcp_server import APP_MIME_TYPE, APP_URI, handle_jsonrpc_message

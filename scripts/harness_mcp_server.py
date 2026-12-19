@@ -5,6 +5,7 @@ QA tickets, <=45-line Spec Cards, and Step-by-Step Self-Improving controls.
 """
 
 import contextlib
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -174,6 +175,31 @@ def _ticket_summary(t: Any, diag: Optional[Dict[str, Any]] = None) -> Dict[str, 
     }
 
 
+def _load_self_improve_progress(tickets_path: Path) -> Optional[Dict[str, Any]]:
+    logs_dir = tickets_path.resolve().parent
+    prog_path = logs_dir / "self_improve_progress.json"
+    log_path = logs_dir / "self_improve_last.log"
+    data: Optional[Dict[str, Any]] = None
+    if prog_path.exists():
+        try:
+            loaded = json.loads(prog_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = None
+    if data is None:
+        return None
+    log_tail = ""
+    if log_path.exists():
+        try:
+            lines = [ln for ln in log_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+            log_tail = "\n".join(lines[-12:])
+        except Exception:
+            log_tail = ""
+    data["log_tail"] = log_tail
+    return data
+
+
 def _tool_get_harness_status(_args: Dict[str, Any]) -> Dict[str, Any]:
     tickets_path = _path_from_env("ERROR_TICKETS_PATH", "logs/error_tickets.jsonl")
     cursor_path = _path_from_env("QA_CURSOR_PATH", "logs/qa_audit_cursor.json")
@@ -209,6 +235,7 @@ def _tool_get_harness_status(_args: Dict[str, Any]) -> Dict[str, Any]:
         "query_hints_count": len(hints),
         "chunk_enrichments_count": len(enrichments),
         "decisions_count": decisions_count,
+        "self_improve_progress": _load_self_improve_progress(tickets_path),
     }
 
 
@@ -324,6 +351,34 @@ def _tool_run_self_improve(args: Dict[str, Any]) -> Dict[str, Any]:
         logs_dir = Path(tickets_path).resolve().parent
         logs_dir.mkdir(parents=True, exist_ok=True)
         log_file = logs_dir / "self_improve_last.log"
+        prog_file = logs_dir / "self_improve_progress.json"
+        prog_file.write_text(
+            json.dumps(
+                {
+                    "ticket_id": preview.ticket_id,
+                    "status": "running",
+                    "current_stage": "claim",
+                    "detail": f"Launching Agent 3 on {preview.ticket_id} (layer={layer})...",
+                    "layer": layer,
+                    "attempt": 0,
+                    "max_attempts": max_attempts,
+                    "stages": {
+                        "claim": "active",
+                        "worktree": "pending",
+                        "remediate": "pending",
+                        "l1": "pending",
+                        "l2": "pending",
+                        "l3_replay": "pending",
+                        "l3_pytest": "pending",
+                        "l4": "pending",
+                        "finish": "pending",
+                    },
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
         cmd = [
             sys.executable,
             "-u",
@@ -337,10 +392,13 @@ def _tool_run_self_improve(args: Dict[str, Any]) -> Dict[str, Any]:
         if create_pr:
             cmd.append("--create-pr")
 
+        child_env = os.environ.copy()
+        child_env["SELF_IMPROVE_PROGRESS_PATH"] = str(prog_file)
         with open(log_file, "w", encoding="utf-8") as lf:
             proc = subprocess.Popen(
                 cmd,
                 cwd=REPO_ROOT,
+                env=child_env,
                 stdin=subprocess.DEVNULL,
                 stdout=lf,
                 stderr=subprocess.STDOUT,
@@ -352,6 +410,7 @@ def _tool_run_self_improve(args: Dict[str, Any]) -> Dict[str, Any]:
             "layer": layer,
             "pid": proc.pid,
             "log_path": str(log_file),
+            "progress_path": str(prog_file),
         }
 
     model = None if dry_run else _init_default_model()

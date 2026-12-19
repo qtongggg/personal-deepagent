@@ -10,6 +10,7 @@ Tier-3 L1-L4 Verification Gates for autonomous self-healing and CI:
 
 import argparse
 import ast
+from datetime import datetime, timezone
 import glob
 import json
 import os
@@ -319,6 +320,7 @@ def _run_l3_checks(
 
         verify_result: Optional[Dict[str, Any]] = None
         if ticket is not None:
+            _emit_gate_progress("l3_replay", "active", f"L3: live agent replay for {ticket.ticket_id} ({ticket.query[:48]})...")
             if agent_runner is None and Path(repo_dir).resolve() != Path.cwd().resolve():
                 verify_result = _run_verify_ticket_subprocess(
                     repo_dir=repo_dir,
@@ -337,12 +339,23 @@ def _run_l3_checks(
             if not verify_result.get("passed", False):
                 for item in verify_result.get("failures", []):
                     failures.append(f"L3 verify_ticket: {item}")
+                _emit_gate_progress("l3_replay", "failed", "; ".join(failures[:2])[:180])
+            else:
+                _emit_gate_progress("l3_replay", "done", f"L3 live replay passed for {ticket.ticket_id}")
+        else:
+            _emit_gate_progress("l3_replay", "done", "L3 replay skipped (no ticket)")
 
         if run_pytest and os.path.isdir(os.path.join(repo_dir, "tests")):
+            _emit_gate_progress("l3_pytest", "active", "L3: running full pytest suite (~168 tests)...")
             proc = _run_pytest_cmd(repo_dir, [], chroma_to_use)
             if proc.returncode != 0:
                 tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-1000:]
                 failures.append(f"L3 full pytest failed: {tail}")
+                _emit_gate_progress("l3_pytest", "failed", "L3 full pytest failed")
+            else:
+                _emit_gate_progress("l3_pytest", "done", "L3 full pytest passed")
+        else:
+            _emit_gate_progress("l3_pytest", "done", "L3 full pytest skipped")
 
         return {
             "passed": len(failures) == 0,
@@ -360,6 +373,29 @@ def _run_l3_checks(
             os.environ.pop("CHUNK_ENRICHMENTS_PATH", None)
         if created_temp_chroma and chroma_to_use and os.path.exists(chroma_to_use):
             shutil.rmtree(chroma_to_use, ignore_errors=True)
+
+
+def _emit_gate_progress(stage_key: str, stage_state: str, detail: str) -> None:
+    """Update SELF_IMPROVE_PROGRESS_PATH with current gate sub-stage when set."""
+    prog_path = os.environ.get("SELF_IMPROVE_PROGRESS_PATH", "").strip()
+    if not prog_path:
+        return
+    try:
+        data: Dict[str, Any] = {}
+        if os.path.exists(prog_path):
+            data = json.loads(Path(prog_path).read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+        stages = dict(data.get("stages") or {})
+        stages[stage_key] = stage_state
+        data["stages"] = stages
+        data["current_stage"] = stage_key
+        data["detail"] = detail
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        print(f"[gate] {stage_key}={stage_state}: {detail}", flush=True)
+        Path(prog_path).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def _load_json_list_count(raw_text: str) -> Optional[int]:
@@ -423,8 +459,14 @@ def run_all_gates(
         created_temp_chroma = True
 
     try:
+        _emit_gate_progress("l1", "active", "L1: checking diff cap & JSON/JS/Python syntax...")
         l1 = _run_l1_checks(abs_repo, max_changed_lines=max_changed_lines, base_ref=tickets_base_ref)
+        _emit_gate_progress("l1", "done" if l1["passed"] else "failed", "L1 passed" if l1["passed"] else "; ".join(l1["failures"])[:160])
+
+        _emit_gate_progress("l2", "active", "L2: running targeted QA & regression pytest...")
         l2 = _run_l2_checks(abs_repo, run_pytest=run_pytest, temp_chroma_dir=chroma_to_use)
+        _emit_gate_progress("l2", "done" if l2["passed"] else "failed", "L2 passed" if l2["passed"] else "L2 targeted pytest failed")
+
         l3 = _run_l3_checks(
             abs_repo,
             ticket=ticket,
@@ -433,7 +475,10 @@ def run_all_gates(
             run_pytest=run_pytest,
             ci_safe=ci_safe,
         )
+
+        _emit_gate_progress("l4", "active", "L4: verifying non-shrinking regressions & rubric...")
         l4 = _run_l4_checks(abs_repo, base_ref=tickets_base_ref)
+        _emit_gate_progress("l4", "done" if l4["passed"] else "failed", "L4 invariants passed" if l4["passed"] else "; ".join(l4["failures"])[:160])
     finally:
         if created_temp_chroma and chroma_to_use and os.path.exists(chroma_to_use):
             shutil.rmtree(chroma_to_use, ignore_errors=True)
