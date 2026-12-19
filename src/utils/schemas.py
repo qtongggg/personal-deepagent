@@ -64,6 +64,7 @@ class ToolCallTrace(BaseModel):
     latency_ms: float = 0.0
     status: str = "ok"
     error: Optional[str] = None
+    output_preview: Optional[str] = None
 
 
 class TaskTraceLog(BaseModel):
@@ -89,3 +90,46 @@ class TaskTraceLog(BaseModel):
     stage_timings: List[StageTiming] = Field(default_factory=list)
     status: str = "pass"
     failure_category: Optional[str] = None
+    final_answer: Optional[str] = None
+    observed_chunks: List[Dict[str, Any]] = Field(default_factory=list)
+    qa_audited: bool = False
+
+
+class QueryHint(BaseModel):
+    hint_id: str
+    pattern: str
+    rewritten_query: str
+    ticket_id: Optional[str] = None
+    created_at: Optional[str] = None
+
+
+class ChunkEnrichment(BaseModel):
+    chunk_id: str
+    context_prefix: Optional[str] = None
+    expand_neighbors: bool = False
+    downrank_for_patterns: List[str] = Field(default_factory=list)
+    document_name: Optional[str] = None
+
+
+class ErrorTicket(BaseModel):
+    ticket_id: str
+    run_id: str
+    status: str = "OPEN"
+    category: str
+    query: str
+    observed_chunk_ids: List[str] = Field(default_factory=list)
+    tool_calls: List[Dict[str, Any]] = Field(default_factory=list)
+    qa_findings: Dict[str, Any] = Field(default_factory=dict)
+    created_at: str = ""
+    pr_url: Optional[str] = None
+    commit_sha: Optional[str] = None
+    attempts: int = 0
+
+
+class QaRubricRule(BaseModel):
+    rule_id: str
+    ticket_id: Optional[str] = None
+    applies_to: str = "all"
+    check_type: str = "regex_absent"
+    pattern: str = ""
+    note: str = ""

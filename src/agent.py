@@ -24,6 +24,7 @@ from src.utils.query_tracker import (
     format_tracking_summary,
     run_agent_with_trace,
 )
+from src.utils.harness_memory import load_decisions
 from src.utils.sanitizer import build_final_response
 from src.utils.schemas import AgentResponse, StageEvent, TaskTraceLog
 from src.utils.self_healing import (
@@ -149,13 +150,22 @@ def get_agent_tools(mode: str = "hybrid") -> List[Any]:
         ]
 
 
-def _get_agent_md_mtime() -> float:
-    """Return AGENT.md modification timestamp for cache invalidation."""
-    agent_md = Path(__file__).resolve().parent.parent / "AGENT.md"
+def _get_file_mtime(path: Path) -> float:
+    """Return file modification timestamp for cache invalidation."""
     try:
-        return agent_md.stat().st_mtime if agent_md.exists() else 0.0
+        return path.stat().st_mtime if path.exists() else 0.0
     except OSError:
         return 0.0
+
+
+def _get_agent_md_mtime() -> float:
+    """Return AGENT.md modification timestamp for cache invalidation."""
+    return _get_file_mtime(Path(__file__).resolve().parent.parent / "AGENT.md")
+
+
+def _get_decisions_md_mtime() -> float:
+    """Return memory/decisions.md modification timestamp for cache invalidation."""
+    return _get_file_mtime(Path(__file__).resolve().parent.parent / "memory" / "decisions.md")
 
 
 def create_deep_research_agent(
@@ -178,17 +188,31 @@ def create_deep_research_agent(
             or getattr(active_model, "model", None)
             or llm_type
         )
-        cache_key = (type(active_model).__name__, str(model_id), mode, _get_agent_md_mtime())
+        cache_key = (
+            type(active_model).__name__,
+            str(model_id),
+            mode,
+            _get_agent_md_mtime(),
+            _get_decisions_md_mtime(),
+        )
         with _AGENT_CACHE_LOCK:
             cached = _AGENT_CACHE.get(cache_key)
         if cached is not None:
             return cached
 
+    system_prompt = load_system_prompt()
+    active_decisions = load_decisions().strip()
+    if active_decisions:
+        system_prompt = (
+            f"{system_prompt}\n\n=== ACTIVE HARNESS INVARIANTS ===\n"
+            f"{active_decisions[:1500]}"
+        )
+
     active_tools = tools if tools is not None else get_agent_tools(mode=mode)
     agent = deepagents.create_deep_agent(
         model=active_model,
         tools=active_tools,
-        system_prompt=load_system_prompt(),
+        system_prompt=system_prompt,
     )
 
     if cacheable:
@@ -225,6 +249,18 @@ def _record_run_trace(
             failure_category = "hallucination"
             status = "fail"
 
+        compact_chunks = [
+            {
+                "chunk_id": c.get("chunk_id"),
+                "document_name": c.get("document_name"),
+                "header_path": c.get("header_path"),
+                "chunk_content": str(c.get("chunk_content", ""))[:600],
+                "rerank_score": c.get("rerank_score"),
+            }
+            for c in (outcome.observed_chunks or [])
+            if isinstance(c, dict)
+        ]
+
         trace = TaskTraceLog(
             run_id=run_id,
             timestamp=datetime.now(timezone.utc).isoformat(),
@@ -248,6 +284,8 @@ def _record_run_trace(
             stage_timings=tracking.stage_timings,
             status=status,
             failure_category=failure_category,
+            final_answer=(agent_response.result or "")[:4000] or None,
+            observed_chunks=compact_chunks,
         )
         append_task_trace(trace, log_path=trace_log_path)
     except Exception as exc:
