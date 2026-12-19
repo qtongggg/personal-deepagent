@@ -155,11 +155,11 @@ def detect_tool_loop(messages: List[Any], repeat_threshold: int = 3) -> bool:
     return False
 
 
-def format_evidence_digest(observed_chunks: List[Dict[str, Any]], max_chars: int = 8000) -> str:
+def format_evidence_digest(observed_chunks: List[Dict[str, Any]], max_chars: int = 24000) -> str:
     """Format retrieved chunks into a compact evidence block preserved across healing turns."""
     if not observed_chunks:
         return ""
-    per_chunk = max(400, max_chars // len(observed_chunks))
+    per_chunk = max(800, max_chars // len(observed_chunks))
     blocks: List[str] = []
     for c in observed_chunks:
         doc = c.get("document_name", "Unknown")

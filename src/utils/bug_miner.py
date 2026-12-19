@@ -372,7 +372,14 @@ def check_sanitizer_and_layout(final_answer: Optional[str]) -> List[str]:
     if "\\|" in final_answer:
         findings.append("sanitizer_escaped_pipe: literal '\\|' found in final_answer")
 
-    if "Let me " in final_answer or "I now have " in final_answer:
+    # Strip quoted paper excerpts / inline code / blockquotes so verbatim quotes don't false-trigger
+    unquoted = re.sub(
+        r"`[^`]*`|\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d|(?<!\w)'[^'\n]*'(?!\w)|(?<!\w)\u2018[^\u2019\n]*\u2019(?!\w)",
+        " ",
+        final_answer,
+    )
+    unquoted = "\n".join(ln for ln in unquoted.splitlines() if not ln.lstrip().startswith(">"))
+    if "Let me " in unquoted or "I now have " in unquoted:
         findings.append("sanitizer_leaked_monologue: internal reasoning phrase leaked into final_answer")
 
     in_code_fence = False

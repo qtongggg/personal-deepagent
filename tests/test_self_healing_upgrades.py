@@ -274,3 +274,16 @@ def test_api_telemetry_endpoint():
     assert "decision_engine" in data
     assert "laya_local" in data["decision_engine"]
     assert "trace_summary" in data
+
+
+def test_check_sanitizer_ignores_quoted_phrases_and_catches_real_leaks():
+    from src.utils.bug_miner import check_sanitizer_and_layout
+    assert "sanitizer_leaked_monologue" not in " ".join(check_sanitizer_and_layout('See (*\'how? Let me search\') and "Let me check".'))
+    assert any("sanitizer_leaked_monologue" in f for f in check_sanitizer_and_layout("Let me check first.\n\nAnswer."))
+
+
+def test_format_evidence_digest_preserves_multi_paper_chunks():
+    from src.utils.self_healing import format_evidence_digest
+    chunks = [{"chunk_id": f"DOC_chunk_{i:03d}", "document_name": "DOC", "header_path": "SEC", "chunk_content": f"Tok {i} " + ("x" * 700)} for i in range(18)]
+    digest = format_evidence_digest(chunks)
+    assert "DOC_chunk_000" in digest and "DOC_chunk_017" in digest
