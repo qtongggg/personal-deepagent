@@ -200,6 +200,23 @@ def create_deep_research_agent(
         if cached is not None:
             return cached
 
+    system_prompt = build_system_prompt()
+
+    active_tools = tools if tools is not None else get_agent_tools(mode=mode)
+    agent = deepagents.create_deep_agent(
+        model=active_model,
+        tools=active_tools,
+        system_prompt=system_prompt,
+    )
+
+    if cacheable:
+        with _AGENT_CACHE_LOCK:
+            _AGENT_CACHE[cache_key] = agent
+    return agent
+
+
+def build_system_prompt() -> str:
+    """Build full system prompt including active Tier-1 harness invariants from memory/decisions.md."""
     system_prompt = load_system_prompt()
     active_decisions = load_decisions().strip()
     if active_decisions:
@@ -215,18 +232,7 @@ def create_deep_research_agent(
             f"{system_prompt}\n\n=== ACTIVE HARNESS INVARIANTS ===\n"
             f"{decisions_block}"
         )
-
-    active_tools = tools if tools is not None else get_agent_tools(mode=mode)
-    agent = deepagents.create_deep_agent(
-        model=active_model,
-        tools=active_tools,
-        system_prompt=system_prompt,
-    )
-
-    if cacheable:
-        with _AGENT_CACHE_LOCK:
-            _AGENT_CACHE[cache_key] = agent
-    return agent
+    return system_prompt
 
 
 def _record_run_trace(

@@ -12,6 +12,7 @@ import argparse
 import ast
 from datetime import datetime, timezone
 import glob
+import inspect
 import json
 import os
 from pathlib import Path
@@ -210,6 +211,7 @@ def _run_verify_ticket_subprocess(
     repo_dir: str,
     ticket: ErrorTicket,
     chroma_dir: str,
+    remediation_layer: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute verify_ticket inside repo_dir via subprocess so patched worktree code/prompts run."""
     host_root = str(Path(__file__).resolve().parent.parent)
@@ -227,7 +229,7 @@ def _run_verify_ticket_subprocess(
 
     script = (
         "import importlib, json, os, sys\n"
-        "repo_dir, ticket_json, chroma_dir, rubric_path, catalog_path, out_json, host_root, has_wt_qa = sys.argv[1:9]\n"
+        "repo_dir, ticket_json, chroma_dir, rubric_path, catalog_path, out_json, host_root, has_wt_qa, rem_layer = sys.argv[1:10]\n"
         "if has_wt_qa != '1' and os.path.isdir(os.path.join(repo_dir, 'src')):\n"
         "    import src\n"
         "    for sub in ('', 'skills', 'utils'):\n"
@@ -250,6 +252,7 @@ def _run_verify_ticket_subprocess(
         "    chroma_dir=chroma_dir,\n"
         "    rubric_path=rubric_path,\n"
         "    catalog_path=catalog_path,\n"
+        "    remediation_layer=(rem_layer or None),\n"
         ")\n"
         "with open(out_json, 'w', encoding='utf-8') as f:\n"
         "    json.dump(res, f, default=str)\n"
@@ -269,6 +272,7 @@ def _run_verify_ticket_subprocess(
                 out_json,
                 host_root,
                 "1" if has_worktree_qa else "0",
+                remediation_layer or "",
             ],
             cwd=repo_dir,
             env=env,
@@ -301,6 +305,7 @@ def _run_l3_checks(
     agent_runner: Optional[Any],
     run_pytest: bool,
     ci_safe: bool,
+    remediation_layer: Optional[str] = None,
 ) -> Dict[str, Any]:
     if ci_safe:
         return {"passed": True, "skipped": True, "failures": []}
@@ -327,6 +332,7 @@ def _run_l3_checks(
                     repo_dir=repo_dir,
                     ticket=ticket,
                     chroma_dir=chroma_to_use,
+                    remediation_layer=remediation_layer,
                 )
             else:
                 verify_result = verify_ticket(
@@ -336,6 +342,7 @@ def _run_l3_checks(
                     rubric_path=os.path.join(repo_dir, "data", "qa_rubric.json"),
                     catalog_path=os.path.join(repo_dir, "data", "catalog.csv"),
                     agent_runner=agent_runner,
+                    remediation_layer=remediation_layer,
                 )
             if not verify_result.get("passed", False):
                 for item in verify_result.get("failures", []):
@@ -450,6 +457,7 @@ def run_all_gates(
     agent_runner: Optional[Any] = None,
     run_pytest: bool = True,
     ci_safe: bool = False,
+    remediation_layer: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run Tier-3 L1-L4 verification gates inside repo_dir and return structured pass/fail summary."""
     abs_repo = os.path.abspath(repo_dir)
@@ -468,14 +476,24 @@ def run_all_gates(
         l2 = _run_l2_checks(abs_repo, run_pytest=run_pytest, temp_chroma_dir=chroma_to_use)
         _emit_gate_progress("l2", "done" if l2["passed"] else "failed", "L2 passed" if l2["passed"] else "L2 targeted pytest failed")
 
-        l3 = _run_l3_checks(
-            abs_repo,
-            ticket=ticket,
-            temp_chroma_dir=chroma_to_use,
-            agent_runner=agent_runner,
-            run_pytest=run_pytest,
-            ci_safe=ci_safe,
-        )
+        l3_kwargs: Dict[str, Any] = {
+            "ticket": ticket,
+            "temp_chroma_dir": chroma_to_use,
+            "agent_runner": agent_runner,
+            "run_pytest": run_pytest,
+            "ci_safe": ci_safe,
+        }
+        try:
+            l3_sig = inspect.signature(_run_l3_checks)
+            if "remediation_layer" in l3_sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in l3_sig.parameters.values()
+            ):
+                l3_kwargs["remediation_layer"] = remediation_layer
+        except (TypeError, ValueError):
+            if remediation_layer is not None:
+                l3_kwargs["remediation_layer"] = remediation_layer
+
+        l3 = _run_l3_checks(abs_repo, **l3_kwargs)
 
         _emit_gate_progress("l4", "active", "L4: verifying non-shrinking regressions & rubric...")
         l4 = _run_l4_checks(abs_repo, base_ref=tickets_base_ref)

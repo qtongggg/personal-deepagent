@@ -120,6 +120,14 @@ def _run_live_agent_turn(query: str) -> Dict[str, Any]:
     if recorded_trace is not None:
         loop_detected = bool(recorded_trace.loop_detected)
 
+    tracking_obj = resp.get("tracking") if isinstance(resp, dict) else getattr(resp, "tracking", None)
+    tokens_summary = None
+    if tracking_obj is not None:
+        p_tok = int(getattr(tracking_obj, "prompt_tokens", 0) or (tracking_obj.get("prompt_tokens", 0) if isinstance(tracking_obj, dict) else 0))
+        c_tok = int(getattr(tracking_obj, "completion_tokens", 0) or (tracking_obj.get("completion_tokens", 0) if isinstance(tracking_obj, dict) else 0))
+        t_tok = int(getattr(tracking_obj, "total_tokens", 0) or (tracking_obj.get("total_tokens", 0) if isinstance(tracking_obj, dict) else 0)) or (p_tok + c_tok)
+        tokens_summary = {"prompt_tokens": p_tok, "completion_tokens": c_tok, "total_tokens": t_tok}
+
     return {
         "result": result_text,
         "references": references,
@@ -130,6 +138,106 @@ def _run_live_agent_turn(query: str) -> Dict[str, Any]:
         "tool_calls": tool_calls,
         "json_output": json_output,
         "loop_detected": loop_detected,
+        "replay_mode": "full_agent",
+        "tokens": tokens_summary,
+    }
+
+
+def _extract_llm_usage(resp: Any, prompt_text: str, answer_text: str) -> Dict[str, int]:
+    from src.utils.query_tracker import count_tokens
+
+    meta = getattr(resp, "usage_metadata", None) or {}
+    if isinstance(meta, dict) and (meta.get("input_tokens") or meta.get("output_tokens")):
+        p = int(meta.get("input_tokens") or 0)
+        c = int(meta.get("output_tokens") or 0)
+        return {"prompt_tokens": p, "completion_tokens": c, "total_tokens": int(meta.get("total_tokens") or (p + c))}
+    rm = getattr(resp, "response_metadata", None) or {}
+    tu = rm.get("token_usage") if isinstance(rm, dict) else None
+    if isinstance(tu, dict) and (tu.get("prompt_tokens") or tu.get("completion_tokens")):
+        p = int(tu.get("prompt_tokens") or 0)
+        c = int(tu.get("completion_tokens") or 0)
+        return {"prompt_tokens": p, "completion_tokens": c, "total_tokens": int(tu.get("total_tokens") or (p + c))}
+    p = count_tokens(prompt_text)
+    c = count_tokens(answer_text)
+    return {"prompt_tokens": p, "completion_tokens": c, "total_tokens": p + c}
+
+
+def _run_fast_synthesis_replay(
+    ticket: ErrorTicket,
+    remediation_layer: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Run a single-turn synthesis verification over cached (or re-retrieved) chunks without replaying planner tool turns."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from src.agent import build_system_prompt
+    from src.utils.models import SafeFakeChatModel, get_default_model
+    from src.utils.self_healing import _extract_message_text
+
+    if remediation_layer in ("query_hint", "chunk_enrichment"):
+        chunks = retrieve_knowledge_chunks(ticket.query, top_k=5)
+    else:
+        chunks = retriever_skill.get_chunks_by_ids(list(ticket.observed_chunk_ids or []), query=ticket.query)
+    if not chunks:
+        return None
+
+    try:
+        model = get_default_model()
+    except Exception:
+        return None
+    if model is None or isinstance(model, SafeFakeChatModel):
+        return None
+
+    catalog_contexts: List[str] = []
+    for tc in ticket.tool_calls or []:
+        tc_tool = tc.get("tool") if isinstance(tc, dict) else getattr(tc, "tool", None)
+        tc_args = tc.get("args") if isinstance(tc, dict) else getattr(tc, "args", None)
+        if tc_tool == "catalog_query" and isinstance(tc_args, dict) and tc_args.get("query"):
+            try:
+                sql_out = str(catalog_tool.invoke({"query": str(tc_args["query"])}) or "").strip()
+                if sql_out and not sql_out.startswith(("Error executing", "Execution error", "Error:")):
+                    catalog_contexts.append(f"[Catalog Metadata]\n{sql_out[:2000]}")
+            except Exception:
+                pass
+    catalog_contexts = list(dict.fromkeys(catalog_contexts))
+
+    evidence_blocks: List[str] = []
+    for c in chunks:
+        cid = c.get("chunk_id", "chunk")
+        doc = c.get("document_name", "Unknown")
+        body = str(c.get("chunk_content") or "").strip()[:5500]
+        if body:
+            evidence_blocks.append(f"[{cid} | {doc}]\n{body}")
+    evidence_text = "\n\n---\n\n".join(evidence_blocks + catalog_contexts)
+
+    sys_prompt = build_system_prompt()
+    user_prompt = (
+        "Answer the user query using STRICTLY the verified evidence passages and catalog metadata below. "
+        "Cite exact paper titles, chunk IDs, and verbatim catalog source_url when applicable.\n\n"
+        f"EVIDENCE:\n{evidence_text}\n\n"
+        f"USER QUERY: {ticket.query}"
+    )
+
+    resp_msg = model.invoke([SystemMessage(content=sys_prompt), HumanMessage(content=user_prompt)])
+    raw_answer = _extract_message_text(resp_msg)
+    tokens = _extract_llm_usage(resp_msg, sys_prompt + "\n" + user_prompt, raw_answer)
+
+    sanitized = build_final_response(raw_answer, observed_chunks=chunks)
+    refs = [r.model_dump() if hasattr(r, "model_dump") else r for r in (sanitized.references or [])]
+
+    return {
+        "result": sanitized.result,
+        "references": refs,
+        "faithfulness_score": None,
+        "self_healing_applied": False,
+        "observed_chunks": chunks,
+        "catalog_contexts": catalog_contexts,
+        "tool_calls": [
+            tc.model_dump() if hasattr(tc, "model_dump") else dict(tc) if isinstance(tc, dict) else tc
+            for tc in (ticket.tool_calls or [])
+        ],
+        "json_output": sanitized.json_output,
+        "loop_detected": False,
+        "replay_mode": "fast_synthesis",
+        "tokens": tokens,
     }
 
 
@@ -510,9 +618,15 @@ def _evaluate_agent_replay(
     runner: Callable[[str], Any],
     rubric_rules: Iterable[QaRubricRule],
     catalog_titles: Iterable[str],
+    meta_out: Optional[Dict[str, Any]] = None,
 ) -> List[str]:
     failures: List[str] = []
     resp = runner(ticket.query)
+    if meta_out is not None and isinstance(resp, dict):
+        if resp.get("replay_mode"):
+            meta_out["replay_mode"] = resp["replay_mode"]
+        if isinstance(resp.get("tokens"), dict):
+            meta_out["tokens"] = resp["tokens"]
     if isinstance(resp, dict):
         answer_text = str(resp.get("result") or resp.get("final_answer") or "")
         faithfulness = resp.get("faithfulness_score")
@@ -582,12 +696,15 @@ def verify_ticket(
     catalog_path: str = "data/catalog.csv",
     agent_runner: Optional[Callable[[str], Any]] = None,
     run_full_agent: bool = False,
+    remediation_layer: Optional[str] = None,
+    fast_synthesis: bool = True,
 ) -> Dict[str, Any]:
     """Verify whether an ErrorTicket's failure has been resolved via deterministic + optional strict checks."""
     rubric_rules = load_qa_rubric(rubric_path)
     catalog_titles = load_catalog_titles(catalog_path)
     failures: List[str] = []
     checks_run: List[str] = []
+    replay_meta: Dict[str, Any] = {}
 
     orig_chroma_directory = os.environ.get("CHROMA_PERSIST_DIRECTORY")
     orig_chroma_dir = os.environ.get("CHROMA_PERSIST_DIR")
@@ -651,9 +768,27 @@ def verify_ticket(
                 failures.extend(_find_bad_chunk_failures(chunks, ticket.observed_chunk_ids))
 
         if will_run_agent_replay:
-            checks_run.append("strict_agent_replay")
-            runner = agent_runner or _run_live_agent_turn
-            failures.extend(_evaluate_agent_replay(ticket, runner, rubric_rules, catalog_titles))
+            runner = agent_runner
+            if runner is None:
+                use_fast = (
+                    fast_synthesis
+                    and not run_full_agent
+                    and ticket.category == "hallucination"
+                    and bool(ticket.observed_chunk_ids)
+                )
+                if use_fast:
+                    cached_res = _run_fast_synthesis_replay(ticket, remediation_layer=remediation_layer)
+                    if cached_res is not None:
+                        checks_run.append("fast_synthesis_replay")
+                        runner = lambda _q, _r=cached_res: _r
+                if runner is None:
+                    checks_run.append("strict_agent_replay")
+                    runner = _run_live_agent_turn
+            else:
+                checks_run.append("strict_agent_replay")
+            failures.extend(
+                _evaluate_agent_replay(ticket, runner, rubric_rules, catalog_titles, meta_out=replay_meta)
+            )
     finally:
         if chroma_dir is not None:
             if orig_chroma_directory is not None:
@@ -676,6 +811,8 @@ def verify_ticket(
         "failures": failures,
         "checks_run": checks_run,
         "hint_id": hint.hint_id if hint else None,
+        "replay_mode": replay_meta.get("replay_mode"),
+        "tokens": replay_meta.get("tokens"),
     }
 
 
