@@ -201,23 +201,37 @@ def _select_context_for_claims(
     non_empty_contexts: List[str],
     max_ctx_chars: int,
 ) -> str:
-    """Rank and slice retrieved contexts by lexical overlap with the claim batch so key chunks fit within budget."""
-    if not non_empty_contexts:
+    """Rank deduplicated contexts by lexical overlap with claims and pack full chunks within budget."""
+    unique_contexts = list(dict.fromkeys(c.strip() for c in non_empty_contexts if c and c.strip()))
+    if not unique_contexts:
         return ""
     claim_tokens = set(re.findall(r"\b\w{3,}\b", " ".join(claims_batch).lower()))
-    if claim_tokens and len(non_empty_contexts) > 1:
+    if claim_tokens and len(unique_contexts) > 1:
         scored_contexts = []
-        for idx, ctx in enumerate(non_empty_contexts):
+        for idx, ctx in enumerate(unique_contexts):
             ctx_tokens = set(re.findall(r"\b\w{3,}\b", ctx.lower()))
             overlap = len(claim_tokens & ctx_tokens)
             scored_contexts.append((overlap, -idx, ctx))
         scored_contexts.sort(reverse=True)
         ordered = [item[2] for item in scored_contexts]
     else:
-        ordered = non_empty_contexts
+        ordered = unique_contexts
 
-    per_chunk_chars = max(500, max_ctx_chars // len(ordered))
-    return "\n---\n".join(c[:per_chunk_chars] for c in ordered)[:max_ctx_chars]
+    selected: List[str] = []
+    remaining = max_ctx_chars
+    sep = "\n---\n"
+    for ctx in ordered:
+        needed = len(ctx) + (len(sep) if selected else 0)
+        if needed <= remaining:
+            selected.append(ctx)
+            remaining -= needed
+        elif not selected:
+            selected.append(ctx[:max_ctx_chars])
+            break
+        elif remaining > len(sep) + 200:
+            selected.append(ctx[: remaining - len(sep)])
+            break
+    return sep.join(selected)[:max_ctx_chars]
 
 
 def evaluate_faithfulness_jev(
@@ -248,7 +262,7 @@ def evaluate_faithfulness_jev(
     use_single_choice_pass = prefer_engine.lower() == "laya"
 
     max_ctx_chars = 2500 if use_single_choice_pass else 20000
-    non_empty_contexts = [c.strip() for c in retrieved_contexts if c and c.strip()]
+    non_empty_contexts = list(dict.fromkeys(c.strip() for c in retrieved_contexts if c and c.strip()))
     if not non_empty_contexts:
         return FaithfulnessResult(score=1.0, total_claims=0, supported_claims=0)
 

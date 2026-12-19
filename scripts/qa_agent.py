@@ -76,7 +76,12 @@ def _run_live_agent_turn(query: str) -> Dict[str, Any]:
 
     with tempfile.TemporaryDirectory(prefix="qa_replay_") as tmp_dir:
         tmp_log = os.path.join(tmp_dir, "replay_trace.jsonl")
-        resp = run_agent_turn(query, enable_self_healing=False, trace_log_path=tmp_log)
+        resp = run_agent_turn(
+            query,
+            enable_self_healing=False,
+            trace_source="qa_replay",
+            trace_log_path=tmp_log,
+        )
         traces = read_task_traces(log_path=tmp_log)
 
     recorded_trace = traces[-1] if traces else None
@@ -98,11 +103,15 @@ def _run_live_agent_turn(query: str) -> Dict[str, Any]:
         json_output = dict(raw_json_out) if isinstance(raw_json_out, dict) else {}
         loop_detected = bool(getattr(resp, "loop_detected", False))
 
+    full_chunks = _extract_observed_chunks(resp)
     observed_chunks = (
-        list(recorded_trace.observed_chunks)
-        if recorded_trace is not None
-        else _extract_observed_chunks(resp)
+        full_chunks
+        if full_chunks
+        else (list(recorded_trace.observed_chunks) if recorded_trace is not None else [])
     )
+    catalog_contexts = [
+        str(c) for c in (json_output.get("catalog_contexts") or []) if str(c).strip()
+    ]
     tool_calls = (
         [tc.model_dump() for tc in recorded_trace.tool_calls]
         if recorded_trace is not None
@@ -117,6 +126,7 @@ def _run_live_agent_turn(query: str) -> Dict[str, Any]:
         "faithfulness_score": faithfulness_score,
         "self_healing_applied": self_healing_applied,
         "observed_chunks": observed_chunks,
+        "catalog_contexts": catalog_contexts,
         "tool_calls": tool_calls,
         "json_output": json_output,
         "loop_detected": loop_detected,
@@ -178,6 +188,7 @@ def check_qa_pillars(
     rubric_rules: Iterable[QaRubricRule],
     catalog_titles: Iterable[str],
     run_decision_eval: bool = False,
+    extra_eval_contexts: Optional[Iterable[str]] = None,
 ) -> List[str]:
     """Run all 5 QA checks against a TaskTraceLog and return human-readable finding strings."""
     findings: List[str] = []
@@ -192,6 +203,8 @@ def check_qa_pillars(
             for c in trace.observed_chunks
             if isinstance(c, dict) and str(c.get("chunk_content") or "").strip()
         ]
+        if extra_eval_contexts:
+            contexts.extend(str(c) for c in extra_eval_contexts if str(c).strip())
         if contexts:
             try:
                 jev_res = evaluate_faithfulness_jev(trace.final_answer, contexts)
@@ -510,6 +523,13 @@ def _evaluate_agent_replay(
         loop_detected = bool(getattr(resp, "loop_detected", False))
 
     observed_chunks = _extract_observed_chunks(resp)
+    catalog_contexts = [
+        str(c)
+        for c in (
+            (resp.get("catalog_contexts") if isinstance(resp, dict) else getattr(resp, "catalog_contexts", None)) or []
+        )
+        if str(c).strip()
+    ]
     tool_calls = _extract_tool_calls(resp)
     retrieved_ids = [str(c.get("chunk_id")) for c in observed_chunks if c.get("chunk_id")]
 
@@ -548,6 +568,7 @@ def _evaluate_agent_replay(
             rubric_rules,
             catalog_titles,
             run_decision_eval=should_run_decision_eval,
+            extra_eval_contexts=catalog_contexts,
         )
     )
     return failures

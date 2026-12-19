@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 class SelfHealingOutcome:
     final_text: str
     observed_chunks: List[Dict[str, Any]] = field(default_factory=list)
+    catalog_contexts: List[str] = field(default_factory=list)
     tool_traces: List[ToolCallTrace] = field(default_factory=list)
     skills_loaded: List[str] = field(default_factory=list)
     self_healing_applied: bool = False
@@ -63,17 +64,44 @@ def extract_last_ai_text(messages: List[Any]) -> str:
 
 
 def extract_observed_chunks(messages: List[Any]) -> List[Dict[str, Any]]:
-    """Collect retrieved document chunks from all knowledge_retriever ToolMessages."""
+    """Collect deduplicated retrieved document chunks from knowledge_retriever ToolMessages."""
     observed_chunks: List[Dict[str, Any]] = []
+    index_by_key: Dict[Tuple[str, str], int] = {}
     for msg in messages:
         if isinstance(msg, ToolMessage) and getattr(msg, "name", "") == "knowledge_retriever":
             try:
                 parsed = json.loads(msg.content)
                 if isinstance(parsed, list):
-                    observed_chunks.extend(c for c in parsed if isinstance(c, dict))
+                    for c in parsed:
+                        if not isinstance(c, dict):
+                            continue
+                        cid = str(c.get("chunk_id") or "")
+                        doc = str(c.get("document_name") or "")
+                        if cid or doc:
+                            key = (cid, doc)
+                            if key in index_by_key:
+                                prev_idx = index_by_key[key]
+                                prev_len = len(str(observed_chunks[prev_idx].get("chunk_content") or ""))
+                                cur_len = len(str(c.get("chunk_content") or ""))
+                                if cur_len > prev_len:
+                                    observed_chunks[prev_idx] = c
+                                continue
+                            index_by_key[key] = len(observed_chunks)
+                        observed_chunks.append(c)
             except Exception:
                 pass
     return observed_chunks
+
+
+def extract_catalog_contexts(messages: List[Any]) -> List[str]:
+    """Collect non-error catalog_query SQL outputs so citation/metadata claims verify in Jev."""
+    results: List[str] = []
+    for msg in messages:
+        if isinstance(msg, ToolMessage) and getattr(msg, "name", "") == "catalog_query":
+            raw = str(getattr(msg, "content", "") or "").strip()
+            if raw and not raw.startswith(("Error executing", "Execution error", "Error:")):
+                results.append(f"[Catalog Metadata]\n{raw[:2000]}")
+    return list(dict.fromkeys(results))
 
 
 def extract_tool_traces(messages: List[Any]) -> List[ToolCallTrace]:
@@ -281,14 +309,18 @@ def run_closed_loop_self_healing(
         for c in observed_chunks
         if isinstance(c, dict) and c.get("chunk_content")
     ]
+    catalog_contexts = extract_catalog_contexts(messages)
 
     outcome = SelfHealingOutcome(
         final_text=raw_text,
         observed_chunks=observed_chunks,
+        catalog_contexts=catalog_contexts,
         tool_traces=tool_traces,
         skills_loaded=skills_loaded,
         loop_detected=loop_detected,
     )
+    if contexts and catalog_contexts:
+        contexts = contexts + catalog_contexts
     outcome.stage_events.append(
         StageEvent(
             fn="extract_observed_chunks",
