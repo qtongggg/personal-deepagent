@@ -372,7 +372,10 @@ def _upsert_worktree_regression_case(
         )
         if item_key == key:
             merged = dict(item)
+            existing_mock_chunks = item.get("mock_chunks")
             merged.update(entry)
+            if isinstance(existing_mock_chunks, list) and existing_mock_chunks:
+                merged["mock_chunks"] = existing_mock_chunks
             existing[idx] = merged
             updated = True
             break
@@ -743,6 +746,8 @@ def process_next_ticket(
                 logger.warning(last_failure)
                 continue
 
+            _upsert_worktree_regression_case(worktree_dir, ticket, current_layer, rem_info)
+
             gate_res = gate_exec(
                 worktree_dir,
                 ticket=ticket,
@@ -775,8 +780,6 @@ def process_next_ticket(
             if memory_is_outside_repo:
                 append_decision(ticket.ticket_id, decision_rule, memory_dir=host_memory_dir)
                 append_progress(progress_msg, memory_dir=host_memory_dir)
-
-            _upsert_worktree_regression_case(worktree_dir, ticket, current_layer, rem_info)
 
             git_exec(["add", "-A"], worktree_dir)
             diff_names_proc = git_exec(["diff", "--cached", "--name-only"], worktree_dir)

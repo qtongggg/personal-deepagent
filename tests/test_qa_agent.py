@@ -687,3 +687,131 @@ def test_verify_ticket_strict_checks_nl_tool_error_retrieval_replay_and_observed
         )
     spy_jev.assert_called_once()
     assert res_hal_eval["passed"] is False
+
+
+def test_live_agent_turn_extracts_observed_chunks_tool_errors_and_runs_jev(tmp_path, monkeypatch):
+    from langchain_core.messages import AIMessage, ToolMessage
+    from scripts.qa_agent import _run_live_agent_turn, verify_ticket
+    from tests.mock_model import MockChatModel
+
+    monkeypatch.setenv("DISABLE_TRACE_LOGGING", "1")
+    rubric_path = tmp_path / "qa_rubric.json"
+    rubric_path.write_text("[]", encoding="utf-8")
+
+    # 1. Mock LangChain agent returning knowledge_retriever chunk + ungrounded AI reply
+    rag_agent = MagicMock()
+    rag_agent.invoke.return_value = {
+        "messages": [
+            ToolMessage(
+                name="knowledge_retriever",
+                tool_call_id="tc_rag_1",
+                content=json.dumps([
+                    {
+                        "chunk_id": "ch_live_1",
+                        "document_name": "IRP 5",
+                        "chunk_content": "Sukuk requires underlying asset ownership.",
+                    }
+                ]),
+            ),
+            AIMessage(content="Sukuk guarantees fixed interest without any asset."),
+        ]
+    }
+    monkeypatch.setattr("src.agent.get_default_model", lambda: MockChatModel(responses=["unused"]))
+    monkeypatch.setattr("src.agent.create_deep_research_agent", lambda **_kw: rag_agent)
+
+    live_payload = _run_live_agent_turn("What is Sukuk?")
+    assert isinstance(live_payload, dict)
+    assert live_payload["observed_chunks"]
+    assert live_payload["observed_chunks"][0]["chunk_id"] == "ch_live_1"
+    assert live_payload["tool_calls"][0]["tool"] == "knowledge_retriever"
+    assert live_payload["faithfulness_score"] is None
+
+    hal_ticket = ErrorTicket(
+        ticket_id="err_live_hal",
+        run_id="r_live_hal",
+        category="hallucination",
+        query="What is Sukuk?",
+    )
+    mock_jev = FaithfulnessResult(score=0.25, total_claims=2, supported_claims=0)
+    with patch("scripts.qa_agent.evaluate_faithfulness_jev", return_value=mock_jev) as spy_jev:
+        res_hal = verify_ticket(hal_ticket, strict=True, rubric_path=str(rubric_path))
+    spy_jev.assert_called_once()
+    assert res_hal["passed"] is False
+    assert any("decision_eval_faithfulness_below_threshold" in f for f in res_hal["failures"])
+
+    # 2. Mock LangChain agent returning a tool_error ToolMessage on NL query
+    sql_err_agent = MagicMock()
+    sql_err_agent.invoke.return_value = {
+        "messages": [
+            ToolMessage(
+                name="catalog_query",
+                tool_call_id="tc_sql_1",
+                status="error",
+                content="Error executing SQL: no such column bad_col",
+            ),
+            AIMessage(content="Unable to query the catalog."),
+        ]
+    }
+    monkeypatch.setattr("src.agent.create_deep_research_agent", lambda **_kw: sql_err_agent)
+
+    nl_tool_ticket = ErrorTicket(
+        ticket_id="err_live_tool",
+        run_id="r_live_tool",
+        category="tool_error",
+        query="How many Waqf papers were published?",
+    )
+    res_tool = verify_ticket(nl_tool_ticket, strict=True, rubric_path=str(rubric_path))
+    assert res_tool["passed"] is False
+    assert any("tool_error_persists" in f for f in res_tool["failures"])
+
+
+def test_extract_observed_chunks_from_agent_response_refs_and_cursor_after_export(tmp_path):
+    from scripts.qa_agent import _extract_observed_chunks, audit_pending_traces
+    from src.utils.schemas import AgentResponse, ReferenceItem
+
+    raw_resp = AgentResponse(
+        result="Grounded reply.",
+        references=[
+            ReferenceItem(
+                document_name="IRP 5",
+                section="Section 2",
+                chunk_id="ref_chunk_1",
+            )
+        ],
+        json_output={"reference_count": 1},
+    )
+    extracted = _extract_observed_chunks(raw_resp)
+    assert len(extracted) == 1
+    assert extracted[0]["chunk_id"] == "ref_chunk_1"
+    assert extracted[0]["document_name"] == "IRP 5"
+
+    # Cursor must NOT advance if export_regression_cases raises
+    log = tmp_path / "agent_runs.jsonl"
+    cursor_path = tmp_path / "cursor.json"
+    rubric_path = tmp_path / "qa_rubric.json"
+    rubric_path.write_text("[]", encoding="utf-8")
+    append_task_trace(
+        TaskTraceLog(
+            run_id="r_cursor_order",
+            timestamp=datetime.now(timezone.utc).isoformat(),
+            query="Explain Sukuk",
+            faithfulness_score=0.40,
+            status="fail",
+            failure_category="hallucination",
+        ),
+        log_path=str(log),
+    )
+
+    with patch("scripts.qa_agent.export_regression_cases", side_effect=RuntimeError("disk full")):
+        with pytest.raises(RuntimeError, match="disk full"):
+            audit_pending_traces(
+                log_path=str(log),
+                tickets_path=str(tmp_path / "tickets.jsonl"),
+                cursor_path=str(cursor_path),
+                rubric_path=str(rubric_path),
+                cards_dir=str(tmp_path / "cards"),
+                memory_dir=str(tmp_path / "mem"),
+                regressions_path=str(tmp_path / "auto_cases.json"),
+                auto_export_regressions=True,
+            )
+    assert not cursor_path.exists()

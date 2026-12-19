@@ -49,7 +49,7 @@ from src.utils.kb_sync import (
 from src.utils.rag_evaluator import evaluate_faithfulness_jev
 from src.utils.sanitizer import build_final_response
 from src.utils.schemas import ChunkEnrichment, ErrorTicket, QaRubricRule, TaskTraceLog, ToolCallTrace
-from src.utils.trace_logger import get_trace_log_path
+from src.utils.trace_logger import get_trace_log_path, read_task_traces
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +71,56 @@ def _run_continuous_probes(
     )
 
 
-def _run_live_agent_turn(query: str) -> Any:
+def _run_live_agent_turn(query: str) -> Dict[str, Any]:
     from src.agent import run_agent_turn
 
-    return run_agent_turn(query)
+    with tempfile.TemporaryDirectory(prefix="qa_replay_") as tmp_dir:
+        tmp_log = os.path.join(tmp_dir, "replay_trace.jsonl")
+        resp = run_agent_turn(query, enable_self_healing=False, trace_log_path=tmp_log)
+        traces = read_task_traces(log_path=tmp_log)
+
+    recorded_trace = traces[-1] if traces else None
+    if isinstance(resp, dict):
+        result_text = str(resp.get("result") or resp.get("final_answer") or "")
+        references = list(resp.get("references") or [])
+        faithfulness_score = resp.get("faithfulness_score")
+        self_healing_applied = bool(resp.get("self_healing_applied", False))
+        raw_json_out = resp.get("json_output")
+        json_output = dict(raw_json_out) if isinstance(raw_json_out, dict) else {}
+        loop_detected = bool(resp.get("loop_detected", False))
+    else:
+        result_text = str(getattr(resp, "result", "") or getattr(resp, "final_answer", "") or "")
+        raw_refs = getattr(resp, "references", None) or []
+        references = [r.model_dump() if hasattr(r, "model_dump") else r for r in raw_refs]
+        faithfulness_score = getattr(resp, "faithfulness_score", None)
+        self_healing_applied = bool(getattr(resp, "self_healing_applied", False))
+        raw_json_out = getattr(resp, "json_output", None)
+        json_output = dict(raw_json_out) if isinstance(raw_json_out, dict) else {}
+        loop_detected = bool(getattr(resp, "loop_detected", False))
+
+    observed_chunks = (
+        list(recorded_trace.observed_chunks)
+        if recorded_trace is not None
+        else _extract_observed_chunks(resp)
+    )
+    tool_calls = (
+        [tc.model_dump() for tc in recorded_trace.tool_calls]
+        if recorded_trace is not None
+        else [tc.model_dump() for tc in _extract_tool_calls(resp)]
+    )
+    if recorded_trace is not None:
+        loop_detected = bool(recorded_trace.loop_detected)
+
+    return {
+        "result": result_text,
+        "references": references,
+        "faithfulness_score": faithfulness_score,
+        "self_healing_applied": self_healing_applied,
+        "observed_chunks": observed_chunks,
+        "tool_calls": tool_calls,
+        "json_output": json_output,
+        "loop_detected": loop_detected,
+    }
 
 
 def _load_cursor(cursor_path: str) -> Set[str]:
@@ -321,14 +367,14 @@ def audit_pending_traces(
                 created_tickets.append(ticket)
                 spec_cards.append(card_path)
 
-    _save_cursor(cursor_path, audited_run_ids)
-
     new_regressions_added = 0
     if auto_export_regressions and flagged_for_export:
         new_regressions_added = export_regression_cases(
             flagged_for_export,
             output_path=regressions_path,
         )
+
+    _save_cursor(cursor_path, audited_run_ids)
 
     if audited_runs > 0 or created_tickets:
         append_progress(
@@ -398,13 +444,38 @@ def _extract_observed_chunks(resp: Any) -> List[Dict[str, Any]]:
         json_out = resp.get("json_output") if isinstance(resp, dict) else getattr(resp, "json_output", None)
         if isinstance(json_out, dict):
             raw_chunks = json_out.get("observed_chunks")
-    if not isinstance(raw_chunks, list):
+    if isinstance(raw_chunks, list) and raw_chunks:
+        return [c for c in raw_chunks if isinstance(c, dict)]
+
+    raw_refs = resp.get("references") if isinstance(resp, dict) else getattr(resp, "references", None)
+    if not isinstance(raw_refs, list):
         return []
-    return [c for c in raw_chunks if isinstance(c, dict)]
+    seeded: List[Dict[str, Any]] = []
+    for ref in raw_refs:
+        ref_dict = ref.model_dump() if hasattr(ref, "model_dump") else (ref if isinstance(ref, dict) else {})
+        if not ref_dict:
+            continue
+        chunk: Dict[str, Any] = {}
+        if ref_dict.get("chunk_id"):
+            chunk["chunk_id"] = ref_dict["chunk_id"]
+        if ref_dict.get("document_name"):
+            chunk["document_name"] = ref_dict["document_name"]
+        header_path = ref_dict.get("section") or ref_dict.get("header_path")
+        if header_path:
+            chunk["header_path"] = header_path
+        if ref_dict.get("chunk_content"):
+            chunk["chunk_content"] = ref_dict["chunk_content"]
+        if chunk:
+            seeded.append(chunk)
+    return seeded
 
 
 def _extract_tool_calls(resp: Any) -> List[ToolCallTrace]:
     raw_calls = resp.get("tool_calls") if isinstance(resp, dict) else getattr(resp, "tool_calls", None)
+    if not raw_calls:
+        json_out = resp.get("json_output") if isinstance(resp, dict) else getattr(resp, "json_output", None)
+        if isinstance(json_out, dict):
+            raw_calls = json_out.get("tool_calls")
     if not isinstance(raw_calls, list):
         return []
     parsed: List[ToolCallTrace] = []
@@ -414,6 +485,8 @@ def _extract_tool_calls(resp: Any) -> List[ToolCallTrace]:
                 parsed.append(tc)
             elif isinstance(tc, dict):
                 parsed.append(ToolCallTrace.model_validate(tc))
+            elif hasattr(tc, "model_dump"):
+                parsed.append(ToolCallTrace.model_validate(tc.model_dump()))
         except Exception:
             continue
     return parsed

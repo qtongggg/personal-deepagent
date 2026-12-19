@@ -830,3 +830,58 @@ def test_run_all_gates_skip_diff_cap_and_isolated_l2_l3_temp_chroma(tmp_path, mo
     assert iso_res["passed"] is True
     assert captured_dirs["l2"] == captured_dirs["l3"]
     assert not os.path.exists(captured_dirs["l2"])
+
+
+def test_upsert_worktree_regression_case_runs_before_gates_and_preserves_mock_chunks(tmp_path):
+    from scripts.self_improve_agent import process_next_ticket
+
+    repo = _init_mini_repo(tmp_path / "repo")
+    real_chunks = [{"chunk_id": "bad_1", "chunk_content": "Real mined evidence from trace."}]
+    (repo / "tests" / "regressions" / "auto_cases.json").write_text(
+        json.dumps([
+            {
+                "trace_id": "run_pre_gate",
+                "query": "Explain Sukuk ownership",
+                "failure_category": "bad_chunk",
+                "mock_chunks": real_chunks,
+            }
+        ]),
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "tests/regressions/auto_cases.json"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "seed real regression case"], cwd=repo, check=True, capture_output=True)
+
+    tickets_path = tmp_path / "tickets.jsonl"
+    ticket = ErrorTicket(
+        ticket_id="err_pre_gate",
+        run_id="run_pre_gate",
+        status="OPEN",
+        category="bad_chunk",
+        query="Explain Sukuk ownership",
+        observed_chunk_ids=["bad_1"],
+        created_at="2026-12-19T06:20:00Z",
+    )
+    _write_tickets(tickets_path, [ticket])
+
+    gate_observations = {}
+
+    def spy_gates(repo_dir, **kwargs):
+        reg_file = Path(repo_dir) / "tests" / "regressions" / "auto_cases.json"
+        cases = json.loads(reg_file.read_text(encoding="utf-8"))
+        matched = [c for c in cases if c.get("query") == "Explain Sukuk ownership"]
+        gate_observations["count"] = len(matched)
+        gate_observations["entry"] = matched[0] if matched else None
+        return {"passed": True, "reason": "ok"}
+
+    res = process_next_ticket(
+        tickets_path=str(tickets_path),
+        repo_root=str(repo),
+        memory_dir=str(tmp_path / "mem"),
+        create_pr=False,
+        gates_runner=spy_gates,
+    )
+    assert res["final_status"] == "VERIFIED"
+    assert gate_observations["count"] == 1
+    assert gate_observations["entry"]["ticket_id"] == "err_pre_gate"
+    assert gate_observations["entry"]["resolved_layer"] == "chunk_enrichment"
+    assert gate_observations["entry"]["mock_chunks"] == real_chunks

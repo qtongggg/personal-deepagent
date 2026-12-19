@@ -240,7 +240,7 @@ def _record_run_trace(
     trace_log_path: Optional[str] = None,
 ) -> None:
     """Persist a structured TaskTraceLog entry with end-to-end latency, stage timings, and token usage."""
-    if os.environ.get("DISABLE_TRACE_LOGGING") == "1":
+    if not trace_log_path and os.environ.get("DISABLE_TRACE_LOGGING") == "1":
         return
     try:
         has_tool_err = any(t.status == "error" for t in outcome.tool_traces)
