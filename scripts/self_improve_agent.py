@@ -907,6 +907,7 @@ def process_next_ticket(
             ticket.commit_sha = commit_sha or None
 
             if not create_pr:
+                keep_branch = True
                 _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
                 _write_agent_progress(
                     ticket_id=ticket.ticket_id,
