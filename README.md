@@ -3,7 +3,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangChain deepagents](https://img.shields.io/badge/LangChain-deepagents-green.svg)](https://github.com/langchain-ai/deepagents)
 [![LangGraph](https://img.shields.io/badge/State-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
-[![Tests: 66 Passed](https://img.shields.io/badge/tests-66%20passed-brightgreen.svg)](tests/)
+[![Tests: 158 Passed](https://img.shields.io/badge/tests-158%20passed-brightgreen.svg)](tests/)
 [![License: Proprietary](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
 
 An autonomous multi-hop research agent built with **LangChain's `deepagents`** harness and **`LangGraph`**, implementing a **Skill-Driven Agent Harness (Paradigm 2)** with dynamic `SKILL.md` discovery, active planning, and virtual scratchpad context management.
@@ -34,6 +34,26 @@ Traditional RAG simply retrieves top-$k$ text chunks and dumps them into an LLM 
 5. **Deterministic Catalog Engine**: Queries structured metadata via in-process DuckDB SQL over `catalog.csv` for deterministic, exact inventory counts.
 6. **Autonomous Long-Term Memory**: Proactively persists user identity, research constraints, and investigated topics across sessions via Mem0.
 7. **Defensive Guardrails**: Automatically sanitizes table pipes (`|` $\to$ `—`) and verifies canonical URLs verbatim against catalog metadata.
+
+---
+
+## 🧠 3-Agent Self-Improving Architecture & Shared Harness Engineering
+
+To keep live queries fast while fixing bad RAG queries, weak chunks, and code/prompt edge cases permanently over time, **Personal DeepAgent** decouples **live inference (short-term Jev shield)** from **offline QA & step-by-step GitHub PR self-improvement** across a shared **3-Tier Harness**:
+
+<p align="center">
+  <img src="docs/images/multiagent_harness_architecture.svg" alt="3-Agent Self-Improving RAG and Harness Architecture" width="100%" />
+</p>
+
+> Interactive notebook diagram: [`docs/MultiAgent_Harness_Architecture.html`](docs/MultiAgent_Harness_Architecture.html) · Architecture Spec: [`docs/superpowers/specs/2026-12-19-decoupled-qa-self-improving-architecture-design.md`](docs/superpowers/specs/2026-12-19-decoupled-qa-self-improving-architecture-design.md)
+
+| Agent / Tier | File(s) | Role |
+| :--- | :--- | :--- |
+| **1. Live Query Agent** *(Short-Term Guard)* | `src/agent.py`, `src/skills/retriever_skill.py`, `src/utils/kb_sync.py` | Applies learned `data/query_hints.json` & `data/chunk_enrichments.json` overlays + `memory/decisions.md` invariants, runs **~0.34s Jev Draft-1 guard** (rewriting inline only if needed), and logs `TaskTraceLog` + `observed_chunks` to `logs/agent_runs.jsonl`. |
+| **2. Independent QA Agent** *(Offline Detector)* | `scripts/qa_agent.py`, `data/qa_rubric.json` | Cursor-scans new & Jev-rescued traces outside process time across **5 QA pillars**, deduplicates against `memory/ticket_index.md`, exports regression fixtures to `tests/regressions/auto_cases.json`, and emits `ErrorTicket` + `<=45`-line Spec Cards. |
+| **3. Self-Improving Debugger** *(Long-Term Fixer)* | `scripts/self_improve_agent.py`, `scripts/run_all_gates.py` | Resolves **1 ticket per isolated git worktree + cloned temp `.chroma/`** across 4 layers (Query Hint, Chunk Enrichment, Prompt/Skill, or scoped Code `<=50` lines), updates `memory/`, verifies L1–L4 gates, and opens a **GitHub Draft PR**. |
+| **Shared 3-Tier Harness** | `src/utils/harness_memory.py`, `memory/` | **Tier 1:** Persistent `decisions.md` & `ticket_index.md`; **Tier 2:** `<=45`-line condensed Spec Cards; **Tier 3:** L1 (JSON/AST/JS & `<=50`L diff guard), L2 (unit overlays), L3 (strict worktree replay + full `pytest`), L4 (non-shrinking `auto_cases.json` / `qa_rubric.json`). |
+| **📊 Query Tracker & Harness API** | `src/utils/query_tracker.py`, `src/api.py`, `src/templates/viewer.html` | Interactive clickable stage progress bar showing per-function latency (`ms`) + input/output/total tokens alongside Harness KPI counters and **Run QA Audit** (`GET /api/harness/status`, `POST /api/qa/run`). |
 
 ---
 
@@ -115,7 +135,7 @@ To validate Personal DeepAgent against traditional RAG architectures, we tested 
 | **Multi-Hop Cross-Paper Matrix** | FAILED (Missed Reflexion) | **SUCCESS (11 Dimensions)** | Complete Cross-Paper Matrix |
 | **Inventory Counts (SQL vs Vector)** | Hallucinated / Approximate | **100% Exact (DuckDB)** | Deterministic Exact Inventory |
 | **Closed-Loop Self-Healing** | ❌ None (Hallucinations Leak) | **✅ Real-Time Interception** | Automated Self-Correction Loop |
-| **Automated Test Suite** | — | **78 / 78 Passed (100%)** | Full Unit & Integration Coverage |
+| **Automated Test Suite** | — | **158 Passed, 1 Skipped** | Full Unit, Overlay, QA, PR-Gate & API Coverage |
 
 ---
 
@@ -159,22 +179,31 @@ DEFAULT_MODEL=gpt-4o
 JEV_API_KEY=jev-...
 ```
 
-### 3. Run the Test Suite
+### 3. Run the Test Suite & Harness Gates
 ```bash
-# Run all 66 unit and integration tests
-pytest -v
+# Run the full pytest suite (with local Laya mocked off in CI-style runs)
+pytest -q
+
+# Run L1–L4 Harness Verification Gates (CI-safe offline check)
+python scripts/run_all_gates.py --ci-safe --skip-diff-cap
 
 # Verify Paradigm 2 Skill Registry and Dynamic Tool Execution specifically
 pytest tests/test_skill_registry.py tests/test_paradigm2_agent.py -v
 ```
 
-### 4. Run Benchmarks or Web Arena
+### 4. Run the Web Arena, Query Tracker & Offline QA / Self-Improving Agents
 ```bash
-# Run the Stanford HotpotQA multi-hop benchmark
-python scripts/run_industry_benchmark.py --samples 5 --agentic --evaluator jev
+# Start the interactive Head-to-Head Arena & Query Tracker UI on http://127.0.0.1:8000
+uvicorn src.api:app --host 127.0.0.1 --port 8000
 
-# Run the interactive side-by-side Web Arena on http://localhost:8000
-python scripts/run_server.py
+# Audit pending & Jev-rescued traces offline (Agent 2 — QA)
+python scripts/qa_agent.py audit
+
+# Debug next open ticket in an isolated worktree -> L1-L4 gates -> Draft PR (Agent 3)
+python scripts/self_improve_agent.py --dry-run
+
+# Run the HotpotQA multi-hop benchmark
+python scripts/run_industry_benchmark.py --samples 5 --agentic --evaluator jev
 ```
 
 ---

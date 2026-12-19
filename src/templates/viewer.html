@@ -129,9 +129,272 @@
       border: none;
       color: inherit;
     }
+
+    /* ============================================================== */
+    /* PENCIL-SKETCH NOTEBOOK THEME (DEFAULT)                         */
+    /* ============================================================== */
+    body.sketch-paper {
+      background-color: #faf6ed !important;
+      background-image:
+        linear-gradient(to right, rgba(214, 207, 192, 0.36) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(214, 207, 192, 0.36) 1px, transparent 1px);
+      background-size: 24px 24px;
+      color: #262320 !important;
+    }
+    body.sketch-paper::-webkit-scrollbar-track,
+    body.sketch-paper *::-webkit-scrollbar-track { background: #f3ede0; }
+    body.sketch-paper::-webkit-scrollbar-thumb,
+    body.sketch-paper *::-webkit-scrollbar-thumb { background: #c5bdb0; border-radius: 9999px; }
+    body.sketch-paper::-webkit-scrollbar-thumb:hover,
+    body.sketch-paper *::-webkit-scrollbar-thumb:hover { background: #a89f91; }
+
+    /* Sketch Header & Nav */
+    body.sketch-paper header {
+      background: rgba(250, 246, 237, 0.96) !important;
+      border-bottom: 2px dashed #b8b0a0 !important;
+    }
+    body.sketch-paper header nav {
+      background: #f2ece0 !important;
+      border: 1.5px solid #292524 !important;
+      border-radius: 7px 10px 6px 9px !important;
+      box-shadow: 2px 2px 0 #d6cfc0;
+    }
+    body.sketch-paper #tab-arena-btn,
+    body.sketch-paper #tab-studio-btn,
+    body.sketch-paper #tab-tracker-btn {
+      color: #44403c !important;
+    }
+    body.sketch-paper nav button.bg-zinc-800 {
+      background: #fef08a !important;
+      color: #1c1917 !important;
+      border: 1.5px solid #292524 !important;
+      border-radius: 5px 8px 6px 5px !important;
+      box-shadow: 1.5px 1.5px 0 #292524;
+      font-family: "Segoe Print", "Comic Sans MS", "Inter", sans-serif;
+    }
+
+    /* Sketch Paper Cards & Containers */
+    body.sketch-paper .rounded-xl,
+    body.sketch-paper details.rounded-lg,
+    body.sketch-paper #tracker-harness-bar {
+      background: #fffdf8 !important;
+      border: 1.8px solid #292524 !important;
+      border-radius: 7px 12px 9px 7px / 10px 7px 11px 8px !important;
+      box-shadow: 3px 3px 0 #d6cfc0 !important;
+    }
+    body.sketch-paper details.rounded-lg {
+      box-shadow: 2px 2px 0 #e5dec9 !important;
+    }
+    body.sketch-paper [class*="bg-[#09090b]"],
+    body.sketch-paper [class*="bg-[#0c0c0e]"],
+    body.sketch-paper [class*="bg-zinc-950"] {
+      background: #faf6ed !important;
+    }
+    body.sketch-paper [class*="bg-zinc-900"] {
+      background: #f5efe2 !important;
+    }
+    body.sketch-paper [class*="bg-zinc-800"] {
+      background: #efe8d8 !important;
+    }
+    body.sketch-paper .divide-y > :not([hidden]) ~ :not([hidden]),
+    body.sketch-paper [class*="border-zinc-"] {
+      border-color: #d6cfc0 !important;
+    }
+
+    /* Ink Typography */
+    body.sketch-paper h1,
+    body.sketch-paper h2,
+    body.sketch-paper h3,
+    body.sketch-paper .sketch-heading {
+      font-family: "Segoe Print", "Comic Sans MS", "Bradley Hand", "Inter", sans-serif;
+      color: #1c1917 !important;
+    }
+    body.sketch-paper .text-white,
+    body.sketch-paper [class*="text-zinc-1"],
+    body.sketch-paper [class*="text-zinc-2"],
+    body.sketch-paper [class*="text-zinc-3"] {
+      color: #262320 !important;
+    }
+    body.sketch-paper [class*="text-zinc-4"],
+    body.sketch-paper [class*="text-zinc-5"],
+    body.sketch-paper [class*="text-zinc-6"] {
+      color: #57534e !important;
+    }
+
+    /* Inputs & Selects */
+    body.sketch-paper input[type="text"],
+    body.sketch-paper select {
+      background: #ffffff !important;
+      color: #1c1917 !important;
+      border: 1.6px solid #292524 !important;
+      border-radius: 5px 8px 6px 5px !important;
+      box-shadow: inset 1.5px 1.5px 0 #ebe5d8;
+    }
+    body.sketch-paper input::placeholder {
+      color: #78716c !important;
+    }
+
+    /* Hand-Drawn Highlighter Buttons */
+    body.sketch-paper #arena-run-btn {
+      background: #dbeafe !important;
+      color: #1e3a8a !important;
+      border: 1.8px solid #292524 !important;
+      border-radius: 6px 9px 5px 8px !important;
+      box-shadow: 2.5px 2.5px 0 #292524;
+      font-weight: 700 !important;
+    }
+    body.sketch-paper #arena-run-btn:hover { background: #bfdbfe !important; }
+
+    body.sketch-paper #tracker-run-btn {
+      background: #dcfce7 !important;
+      color: #14532d !important;
+      border: 1.8px solid #292524 !important;
+      border-radius: 6px 9px 5px 8px !important;
+      box-shadow: 2.5px 2.5px 0 #292524;
+      font-weight: 700 !important;
+    }
+    body.sketch-paper #tracker-run-btn:hover { background: #bbf7d0 !important; }
+
+    body.sketch-paper #harness-run-qa-btn {
+      background: #ede9fe !important;
+      color: #4c1d95 !important;
+      border: 1.6px solid #292524 !important;
+      border-radius: 5px 8px 5px 7px !important;
+      box-shadow: 2px 2px 0 #292524;
+      font-weight: 700 !important;
+    }
+    body.sketch-paper #harness-run-qa-btn:hover { background: #ddd6fe !important; }
+
+    body.sketch-paper #modal-submit-btn {
+      background: #dbeafe !important;
+      color: #1e3a8a !important;
+      border: 1.6px solid #292524 !important;
+      box-shadow: 2px 2px 0 #292524;
+      font-weight: 700 !important;
+    }
+
+    body.sketch-paper button[class*="bg-zinc-800"],
+    body.sketch-paper #theme-toggle-btn {
+      background: #fffdf8 !important;
+      color: #262320 !important;
+      border: 1.4px solid #292524 !important;
+      box-shadow: 1.5px 1.5px 0 #d6cfc0;
+    }
+    body.sketch-paper button[class*="bg-zinc-800"]:hover,
+    body.sketch-paper #theme-toggle-btn:hover {
+      background: #fef9c3 !important;
+    }
+
+    /* Pastel Badges, Status & Claim Highlights */
+    body.sketch-paper [class*="bg-blue-950"] { background: #dbeafe !important; border-color: #60a5fa !important; }
+    body.sketch-paper [class*="text-blue-2"],
+    body.sketch-paper [class*="text-blue-3"],
+    body.sketch-paper [class*="text-blue-4"] { color: #1d4ed8 !important; }
+
+    body.sketch-paper [class*="bg-emerald-950"] { background: #dcfce7 !important; border-color: #4ade80 !important; }
+    body.sketch-paper [class*="text-emerald-2"],
+    body.sketch-paper [class*="text-emerald-3"],
+    body.sketch-paper [class*="text-emerald-4"] { color: #15803d !important; }
+
+    body.sketch-paper [class*="bg-amber-950"] { background: #fef3c7 !important; border-color: #f59e0b !important; }
+    body.sketch-paper [class*="text-amber-2"],
+    body.sketch-paper [class*="text-amber-3"],
+    body.sketch-paper [class*="text-amber-4"] { color: #b45309 !important; }
+
+    body.sketch-paper [class*="bg-red-950"] { background: #fee2e2 !important; border-color: #f87171 !important; }
+    body.sketch-paper [class*="text-red-2"],
+    body.sketch-paper [class*="text-red-3"],
+    body.sketch-paper [class*="text-red-4"] { color: #b91c1c !important; }
+
+    body.sketch-paper [class*="bg-purple-950"] { background: #f3e8ff !important; border-color: #c084fc !important; }
+    body.sketch-paper [class*="text-purple-3"] { color: #7e22ce !important; }
+    body.sketch-paper [class*="text-sky-3"] { color: #0369a1 !important; }
+    body.sketch-paper [class*="text-cyan-3"] { color: #0e7490 !important; }
+
+    /* Sketch Progress Bar Track & Active Ring */
+    body.sketch-paper #tracker-stages-container .rounded-full.bg-zinc-950,
+    body.sketch-paper #tracker-stages-container .rounded-full[class*="bg-zinc-9"] {
+      background: #f3ede0 !important;
+      border: 1.5px solid #292524 !important;
+    }
+    body.sketch-paper #tracker-stages-container .ring-2 {
+      --tw-ring-color: #292524 !important;
+    }
+    body.sketch-paper tbody tr:hover {
+      background: #fef9c3 !important;
+    }
+
+    /* Notebook Markdown Tables & Code */
+    body.sketch-paper .prose-content table {
+      border: 1.6px solid #292524;
+      border-radius: 5px;
+      margin: 0.4rem 0 0.85rem;
+      table-layout: auto;
+      word-break: break-word;
+    }
+    body.sketch-paper .prose-content th {
+      background: #f3ede0;
+      color: #1c1917;
+      border-bottom: 1.6px solid #292524;
+    }
+    body.sketch-paper .prose-content td {
+      background: #fffdf8;
+      color: #262320;
+      border-bottom: 1px solid #d6cfc0;
+    }
+    body.sketch-paper .prose-content tr:nth-child(even) td {
+      background: #faf6ed;
+    }
+    body.sketch-paper .prose-content tr:hover td {
+      background: #fef9c3;
+    }
+    body.sketch-paper .prose-content h1,
+    body.sketch-paper .prose-content h2,
+    body.sketch-paper .prose-content h3,
+    body.sketch-paper .prose-content strong {
+      color: #1c1917;
+    }
+    body.sketch-paper .prose-content pre {
+      background: #f5efe2;
+      color: #262320;
+      border: 1.4px solid #292524;
+    }
+    body.sketch-paper .prose-content code {
+      background: #f2ece0;
+      color: #1e40af;
+      border-color: #d6cfc0;
+    }
+
+    /* Dark-Mode Safety Fallbacks (when toggled off sketch-paper) */
+    body:not(.sketch-paper) input[type="text"],
+    body:not(.sketch-paper) select {
+      background: #09090b;
+      color: #f4f4f5;
+      border-color: #3f3f46;
+    }
+    body:not(.sketch-paper) #tracker-run-btn {
+      background: #059669;
+      color: #ffffff;
+    }
+    body:not(.sketch-paper) #harness-run-qa-btn {
+      background: #4f46e5;
+      color: #ffffff;
+    }
+    body:not(.sketch-paper) button[class*="bg-zinc-800"] {
+      background: #27272a;
+      color: #f4f4f5;
+    }
+    body:not(.sketch-paper) #tracker-stages-container button[class*="bg-zinc-950"] {
+      background: rgba(9, 9, 11, 0.72);
+      color: #d4d4d8;
+    }
+    body:not(.sketch-paper) #tracker-stages-container button[class*="bg-zinc-800"] {
+      background: rgba(39, 39, 42, 0.9);
+      color: #ffffff;
+    }
   </style>
 </head>
-<body class="bg-[#09090b] text-zinc-200 min-h-screen flex flex-col font-sans antialiased selection:bg-blue-600 selection:text-white">
+<body class="sketch-paper bg-[#09090b] text-zinc-200 min-h-screen flex flex-col font-sans antialiased selection:bg-blue-600 selection:text-white">
 
   <!-- Minimalist Top Navigation Header -->
   <header class="bg-[#09090b] border-b border-zinc-800 sticky top-0 z-40">
@@ -139,13 +402,17 @@
       
       <!-- Logo & Clean Title -->
       <div class="flex items-center space-x-3">
-        <div class="w-7 h-7 bg-zinc-800 border border-zinc-700 text-zinc-100 rounded-lg flex items-center justify-center font-bold text-xs tracking-wider">
-          DA
+        <div class="w-8 h-8 flex items-center justify-center shrink-0" title="Personal DeepAgent Sketchbook">
+          <svg viewBox="0 0 36 36" class="w-8 h-8" aria-hidden="true">
+            <path d="M 4 5 Q 18 3 31 5 Q 33 18 31 31 Q 18 33 5 31 Q 3 18 4 5" fill="#fef08a" stroke="#292524" stroke-width="2" stroke-linecap="round"/>
+            <path d="M 5 4 Q 18 6 32 4 Q 30 18 32 30" fill="none" stroke="#57534e" stroke-width="1" stroke-linecap="round"/>
+            <text x="18" y="23" text-anchor="middle" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="13" font-weight="700" fill="#1c1917">DA</text>
+          </svg>
         </div>
         <div class="flex items-center gap-2">
-          <span class="font-semibold text-white text-sm tracking-tight">Personal DeepAgent</span>
+          <span class="font-semibold text-white text-sm tracking-tight sketch-heading">Personal DeepAgent</span>
           <span class="text-zinc-600">/</span>
-          <span class="text-zinc-400 text-xs">Chunk Studio</span>
+          <span class="text-zinc-400 text-xs">Sketchpad Arena</span>
         </div>
       </div>
 
@@ -163,12 +430,15 @@
       </nav>
 
       <!-- Right Actions & Stats -->
-      <div class="flex items-center space-x-3 text-xs">
+      <div class="flex items-center space-x-2.5 text-xs">
         <div class="hidden sm:flex items-center space-x-2 text-zinc-400 font-mono text-[11px]">
           <span>Corpus: <strong id="stat-doc-count" class="text-zinc-200">16</strong></span>
           <span class="text-zinc-700">•</span>
           <span>Chunks: <strong id="stat-chunk-count" class="text-zinc-200">354</strong></span>
         </div>
+        <button id="theme-toggle-btn" onclick="toggleSketchTheme()" title="Toggle Paper Sketch / Dark mode" class="px-2 py-1 rounded-md font-medium text-xs transition flex items-center gap-1">
+          <span>🌙 Dark</span>
+        </button>
         <button onclick="openIngestModal()" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 px-2.5 py-1 rounded-md font-medium text-xs transition flex items-center gap-1">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
           <span>Ingest</span>
@@ -514,13 +784,13 @@
     </div>
 
     <!-- Stage Breakdown + Response Preview -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-      <div class="bg-zinc-900/40 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
-        <div class="flex items-center justify-between">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-stretch">
+      <div class="bg-zinc-900/40 border border-zinc-800 rounded-xl p-3.5 space-y-2.5 flex flex-col">
+        <div class="flex items-center justify-between gap-2">
           <h3 class="text-xs font-semibold text-zinc-200">Stage-by-Stage Time Breakdown</h3>
           <span id="tracker-selected-query" class="text-[11px] font-mono text-zinc-500 truncate max-w-[260px]">Select or run a query</span>
         </div>
-        <div id="tracker-stages-container" class="space-y-2 text-xs font-mono text-zinc-400">
+        <div id="tracker-stages-container" class="space-y-2 text-xs font-mono text-zinc-400 flex-1">
           <div class="text-zinc-500 text-xs">No stage timings selected yet.</div>
         </div>
       </div>
@@ -530,7 +800,7 @@
           <h3 class="text-xs font-semibold text-zinc-200">Normal Query Output</h3>
           <span id="tracker-faith-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">STANDBY</span>
         </div>
-        <div id="tracker-output-box" class="text-xs prose-content text-zinc-300 overflow-y-auto max-h-56">
+        <div id="tracker-output-box" class="text-xs prose-content text-zinc-300 overflow-y-auto max-h-[540px] pr-2 break-words flex-1">
           <p class="text-zinc-500">Run a tracked query above to see the full answer alongside start-to-end time and token usage.</p>
         </div>
       </div>
@@ -1418,7 +1688,7 @@
               </span>
               <span class="text-zinc-200 font-semibold font-mono shrink-0">${(activeMs / 1000).toFixed(2)}s · ${activePct}%${activeTokSummary}</span>
             </div>
-            <div class="space-y-1 max-h-48 overflow-y-auto">${eventsHtml}</div>
+            <div class="space-y-1 max-h-72 overflow-y-auto pr-1">${eventsHtml}</div>
           </div>
           <div class="space-y-1">${listHtml}</div>
         </div>
@@ -1776,8 +2046,37 @@
       }
     }
 
+    // --- Theme Toggle (Pencil-Sketch Paper vs Dark) ---
+    function applyThemeLabel(isSketch) {
+      const btn = document.getElementById("theme-toggle-btn");
+      if (btn) {
+        btn.innerHTML = isSketch ? "<span>🌙 Dark</span>" : "<span>✏️ Paper</span>";
+      }
+      document.documentElement.classList.toggle("dark", !isSketch);
+    }
+
+    function toggleSketchTheme() {
+      const isSketch = document.body.classList.toggle("sketch-paper");
+      try {
+        localStorage.setItem("da_ui_theme", isSketch ? "sketch" : "dark");
+      } catch (_) {}
+      applyThemeLabel(isSketch);
+    }
+
     // Init on page load
     window.addEventListener("DOMContentLoaded", () => {
+      try {
+        const saved = localStorage.getItem("da_ui_theme");
+        if (saved === "dark") {
+          document.body.classList.remove("sketch-paper");
+          applyThemeLabel(false);
+        } else {
+          document.body.classList.add("sketch-paper");
+          applyThemeLabel(true);
+        }
+      } catch (_) {
+        applyThemeLabel(true);
+      }
       loadDocuments();
     });
   </script>

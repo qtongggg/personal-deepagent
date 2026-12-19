@@ -1,1 +1,81 @@
-[]
+[
+  {
+    "trace_id": "run_20261219_022513_d76afd",
+    "query": "What external tools does Toolformer learn to call?",
+    "failure_category": "hallucination",
+    "reasons": [
+      "self_healing_triggered"
+    ],
+    "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
+    "created_at": "2026-12-19T08:03:07.039322+00:00"
+  },
+  {
+    "trace_id": "run_20261219_023512_3b19fa",
+    "query": "What are ReAct's key results on ALFWorld and WebShop?",
+    "failure_category": "hallucination",
+    "reasons": [
+      "status=fail",
+      "faithfulness=0.67<0.80",
+      "self_healing_triggered",
+      "faithfulness_below_threshold: 0.67 < 0.80"
+    ],
+    "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
+    "created_at": "2026-12-19T08:03:07.039340+00:00"
+  },
+  {
+    "trace_id": "run_20261219_032122_c4a25f",
+    "query": "what is toolformer",
+    "failure_category": "hallucination",
+    "reasons": [
+      "self_healing_triggered"
+    ],
+    "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
+    "created_at": "2026-12-19T08:03:07.039346+00:00"
+  },
+  {
+    "trace_id": "run_20261219_034424_03b285",
+    "query": "What is Toolformer?",
+    "failure_category": "hallucination",
+    "reasons": [
+      "self_healing_triggered"
+    ],
+    "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
+    "created_at": "2026-12-19T08:03:07.039349+00:00"
+  },
+  {
+    "trace_id": "arena_20261219_075431_e6cfc7",
+    "query": "what is ReAct",
+    "failure_category": "hallucination",
+    "reasons": [
+      "self_healing_triggered"
+    ],
+    "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
+    "created_at": "2026-12-19T08:03:07.039353+00:00",
+    "mock_chunks": [
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_016",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 6 CONCLUSION > ETHICS STATEMENT",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 6 CONCLUSION > ETHICS STATEMENT]\n## ETHICS STATEMENT\n\nReAct prompts large language models to generate more human interpretable, diagnosable, and controllable task-solving trajectories than previous methods. However, hooking up a large language model with an action space to interact with external environments (e.g. the web, physical environments) has potential dangers, e.g. looking up inappropriate or private information, or taking harmful actions in an e"
+      },
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_014",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 6 CONCLUSION > ACKNOWLEDGMENTS",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 6 CONCLUSION > ACKNOWLEDGMENTS]\n## ACKNOWLEDGMENTS\n\nWe thank the support and feedback of many people from Google Brain team and Princeton NLP Group. This work was supported in part by the National Science Foundation under Grant No. 2107048. Any opinions, findings, and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the National Science Foundation."
+      },
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_006",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 3 KNOWLEDGE-INTENSIVE REASONING TASKS",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 3 KNOWLEDGE-INTENSIVE REASONING TASKS]\n## 3 KNOWLEDGE-INTENSIVE REASONING TASKS\n\nWe begin with knowledge-intensive reasoning tasks like multi-hop question answering and fact verification. As shown in Figure 1(1d), by interacting with a Wikipedia API, ReAct is able to retrieve information to support reasoning, while also use reasoning to target what to retrieve next, demonstrating a synergy of reasoning and acting."
+      },
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_013",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 6 CONCLUSION",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 6 CONCLUSION]\n## 6 CONCLUSION\n\nWe have proposed ReAct \u2013 a simple yet effective method for synergizing reasoning and acting in large language models. Through a diverse set of experiments on multi-hop question-answering, fact checking, and interactive decision-making tasks, we show that ReAct leads to superior performance with interpretable decision traces. Despite the simplicity of our method, complex tasks with large action spaces require more demonstrat"
+      }
+    ]
+  }
+]
