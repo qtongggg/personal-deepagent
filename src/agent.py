@@ -371,6 +371,9 @@ def run_agent_turn(
             trace_id=run_id,
         )
     sanitize_ms = round((time.perf_counter() - t_san) * 1000.0, 2)
+    if trace_source == "qa_replay":
+        agent_response.json_output["observed_chunks"] = outcome.observed_chunks
+        agent_response.json_output["catalog_contexts"] = outcome.catalog_contexts
 
     attach_stage_events(
         tracker,

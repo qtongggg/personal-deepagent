@@ -815,3 +815,62 @@ def test_extract_observed_chunks_from_agent_response_refs_and_cursor_after_expor
                 auto_export_regressions=True,
             )
     assert not cursor_path.exists()
+
+
+def test_replay_preserves_full_chunks_catalog_metadata_and_greedy_budget(tmp_path, monkeypatch):
+    from langchain_core.messages import AIMessage, ToolMessage
+    from scripts.qa_agent import _run_live_agent_turn, verify_ticket
+    from src.utils.rag_evaluator import _select_context_for_claims
+    from src.utils.self_healing import extract_catalog_contexts, extract_observed_chunks
+    from tests.mock_model import MockChatModel
+
+    # 1. Greedy context packing preserves long chunk tails without slicing into equal fragments
+    long_chunk = ("A" * 4000) + " Table 4 WebShop ReAct Score 66.6 SR 40.0"
+    dup_chunks = [long_chunk, long_chunk] + [f"Short filler chunk {i} " + ("B" * 800) for i in range(6)]
+    packed = _select_context_for_claims(["WebShop ReAct Score 66.6 SR 40.0"], dup_chunks, max_ctx_chars=20000)
+    assert packed.count("Table 4 WebShop ReAct Score 66.6") == 1
+    assert "66.6" in packed
+
+    # 2. extract_observed_chunks deduplicates while keeping longest chunk_content; catalog extracted separately
+    msgs = [
+        ToolMessage(name="catalog_query", tool_call_id="cat1", content="title=ReAct | year=2023"),
+        ToolMessage(name="knowledge_retriever", tool_call_id="kr1", content=json.dumps([
+            {"chunk_id": "ch1", "document_name": "REACT", "chunk_content": "Short text"}
+        ])),
+        ToolMessage(name="knowledge_retriever", tool_call_id="kr2", content=json.dumps([
+            {"chunk_id": "ch1", "document_name": "REACT", "chunk_content": long_chunk}
+        ])),
+    ]
+    deduped = extract_observed_chunks(msgs)
+    assert len(deduped) == 1
+    assert "66.6" in deduped[0]["chunk_content"]
+    cats = extract_catalog_contexts(msgs)
+    assert len(cats) == 1 and "year=2023" in cats[0]
+
+    # 3. _run_live_agent_turn + verify_ticket pass full >600-char chunk and catalog metadata to Jev
+    replay_agent = MagicMock()
+    replay_agent.invoke.return_value = {
+        "messages": msgs + [AIMessage(content="ReAct achieved WebShop Score 66.6 in 2023.")],
+    }
+    monkeypatch.setattr("src.agent.get_default_model", lambda: MockChatModel(responses=["unused"]))
+    monkeypatch.setattr("src.agent.create_deep_research_agent", lambda **_kw: replay_agent)
+
+    live = _run_live_agent_turn("WebShop results")
+    assert len(live["observed_chunks"][0]["chunk_content"]) > 600
+    assert "66.6" in live["observed_chunks"][0]["chunk_content"]
+    assert live["catalog_contexts"] and "year=2023" in live["catalog_contexts"][0]
+
+    captured = {}
+
+    def fake_jev(ans, contexts):
+        captured["contexts"] = list(contexts)
+        return FaithfulnessResult(score=1.0, total_claims=1, supported_claims=1)
+
+    rubric_path = tmp_path / "rubric.json"
+    rubric_path.write_text("[]", encoding="utf-8")
+    ticket = ErrorTicket(ticket_id="err_full_1", run_id="r_full_1", category="hallucination", query="WebShop results")
+    with patch("scripts.qa_agent.evaluate_faithfulness_jev", side_effect=fake_jev):
+        res = verify_ticket(ticket, strict=True, rubric_path=str(rubric_path))
+    assert res["passed"] is True
+    assert any("66.6" in c for c in captured["contexts"])
+    assert any("year=2023" in c for c in captured["contexts"])
