@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Personal DeepAgent — Pencil Sketch Architecture Notebook</title>
+  <style>
+    :root {
+      --paper: #faf6ed;
+      --card: #fffdf8;
+      --ink: #262320;
+      --muted: #57534e;
+      --line: #d6cfc0;
+      --pencil: #292524;
+      --hi-blue: #dbeafe;
+      --hi-yellow: #fef08a;
+      --hi-green: #dcfce7;
+      --hi-purple: #ede9fe;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 18px 48px;
+      background-color: var(--paper);
+      background-image:
+        linear-gradient(to right, rgba(214, 207, 192, 0.38) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(214, 207, 192, 0.38) 1px, transparent 1px);
+      background-size: 24px 24px;
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      line-height: 1.5;
+    }
+    .page { max-width: 1000px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+      border-bottom: 2px dashed var(--line);
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-family: "Segoe Print", "Comic Sans MS", "Bradley Hand", cursive, sans-serif;
+    }
+    .note-tag {
+      font-size: 13px;
+      color: var(--muted);
+      font-family: "Cascadia Mono", Consolas, monospace;
+    }
+    .sketch-sheet {
+      background: var(--card);
+      border: 2px solid var(--pencil);
+      border-radius: 6px 10px 8px 6px;
+      box-shadow: 4px 4px 0 #d6cfc0;
+      padding: 12px;
+      margin-bottom: 22px;
+      overflow-x: auto;
+    }
+    .sketch-sheet svg { width: 100%; height: auto; display: block; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1.8px solid var(--pencil);
+      border-radius: 6px 9px 5px 8px;
+      box-shadow: 3px 3px 0 #e5dec9;
+      padding: 14px 16px;
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    .card:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 #d6cfc0; }
+    .card.active { outline: 2px dashed var(--pencil); outline-offset: 2px; }
+    .card h2 {
+      margin: 0 0 6px;
+      padding: 2px 6px;
+      display: inline-block;
+      font-size: 15px;
+      font-family: "Segoe Print", "Comic Sans MS", cursive, sans-serif;
+      border-radius: 3px;
+    }
+    .hi-blue { background: var(--hi-blue); }
+    .hi-yellow { background: var(--hi-yellow); }
+    .hi-green { background: var(--hi-green); }
+    .hi-purple { background: var(--hi-purple); }
+    .path {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: "Cascadia Mono", Consolas, monospace;
+      margin-bottom: 8px;
+    }
+    ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+    li + li { margin-top: 4px; }
+    code {
+      font-family: "Cascadia Mono", Consolas, monospace;
+      font-size: 12px;
+      background: #f2ede2;
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div>
+        <h1>Multi-Agent Architecture — Sketch Notebook</h1>
+        <div class="note-tag">Short-term Jev shield inside queries + QA &amp; Self-Improving loop outside</div>
+      </div>
+      <div class="note-tag">Click any card or box to inspect notes</div>
+    </header>
+
+    <div class="sketch-sheet">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" role="img" aria-label="Hand-drawn Pencil Sketch of 3-Agent Self-Improving Harness Architecture">
+        <defs>
+          <pattern id="paper-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+            <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#ece6d8" stroke-width="1"/>
+          </pattern>
+          <marker id="pencil-arrow" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M 2 2 Q 6 5 10 6 Q 6 7 2 10" fill="none" stroke="#292524" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </marker>
+          <marker id="green-arrow" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M 2 2 Q 6 5 10 6 Q 6 7 2 10" fill="none" stroke="#15803d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </marker>
+        </defs>
+
+        <rect x="0" y="0" width="960" height="420" rx="10" fill="#fcf9f2"/>
+        <rect x="0" y="0" width="960" height="420" rx="10" fill="url(#paper-grid)"/>
+
+        <text x="28" y="34" font-family="'Segoe Print', 'Comic Sans MS', cursive, sans-serif" font-size="16" font-weight="700" fill="#1c1917">Personal DeepAgent — 3-Agent Self-Improving Sketch</text>
+        <path d="M 28 40 Q 220 43 455 39" fill="none" stroke="#78716c" stroke-width="1.4" stroke-linecap="round"/>
+        <text x="934" y="33" text-anchor="end" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">Live Jev Shield + Offline PR Loop</text>
+
+        <path d="M 326 51 Q 638 48 948 52 Q 951 150 947 248 Q 638 251 325 247 Q 323 150 326 51" fill="#fffdf8" fill-opacity="0.65" stroke="#78716c" stroke-width="1.3" stroke-dasharray="6 5" stroke-linecap="round"/>
+        <text x="342" y="66" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">OUTSIDE LIVE PROCESS TIME (QA + Self-Improving)</text>
+
+        <g style="cursor:pointer" onclick="pick('a1')">
+          <rect x="28" y="70" width="248" height="160" fill="#fffef9" fill-opacity="0.88" rx="4"/>
+          <path d="M 36 82 Q 152 78 264 84 L 266 104 Q 150 100 34 103 Z" fill="#dbeafe"/>
+          <path d="M 28.2 69.8 Q 152.2 69.6 276.2 69.3 Q 276.0 150.0 276.8 230.8 Q 152.6 229.3 28.4 229.2 Q 29.5 149.5 28.2 69.8" fill="none" stroke="#292524" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M 29.2 68.9 Q 153.0 70.1 276.9 70.2 Q 276.7 149.9 275.7 229.5 Q 152.1 228.7 28.4 229.9 Q 29.6 149.4 29.2 68.9" fill="none" stroke="#57534e" stroke-width="0.9" stroke-opacity="0.55" stroke-linecap="round"/>
+          <text x="40" y="97" font-family="'Segoe Print', 'Comic Sans MS', cursive, sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">1. Live Query Agent</text>
+          <text x="40" y="121" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#44403c">src/agent.py + overlays</text>
+          <text x="40" y="146" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#292524">* query_hints + chunk overlays</text>
+          <text x="40" y="168" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#292524">* Hybrid Chroma + BM25 + CRAG</text>
+          <text x="40" y="190" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#292524">* ~0.34s Jev guard (short-term)</text>
+          <text x="40" y="216" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">fast reply + logs traces</text>
+        </g>
+
+        <path d="M 278 148 Q 312 138 345 148" fill="none" stroke="#292524" stroke-width="1.8" stroke-linecap="round" marker-end="url(#pencil-arrow)"/>
+        <text x="311" y="131" text-anchor="middle" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#44403c">JSONL</text>
+        <text x="311" y="167" text-anchor="middle" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">traces</text>
+
+        <g style="cursor:pointer" onclick="pick('a2')">
+          <rect x="348" y="74" width="254" height="156" fill="#fffef9" fill-opacity="0.92" rx="4"/>
+          <path d="M 356 85 Q 475 81 592 87 L 594 107 Q 475 103 354 106 Z" fill="#fef08a"/>
+          <path d="M 349.0 74.4 Q 475.8 74.9 602.6 75.0 Q 601.1 152.6 601.4 230.3 Q 475.2 230.4 349.0 230.9 Q 350.4 152.7 349.0 74.4" fill="none" stroke="#292524" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M 347.0 73.6 Q 475.1 73.5 603.1 73.9 Q 602.5 151.7 601.3 229.6 Q 475.1 230.4 349.0 229.6 Q 348.0 151.6 347.0 73.6" fill="none" stroke="#57534e" stroke-width="0.9" stroke-opacity="0.55" stroke-linecap="round"/>
+          <text x="360" y="100" font-family="'Segoe Print', 'Comic Sans MS', cursive, sans-serif" font-size="14" font-weight="700" fill="#78350f">2. Independent QA Agent</text>
+          <text x="360" y="124" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#44403c">scripts/qa_agent.py</text>
+          <text x="360" y="149" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#292524">* Audits fails &amp; Jev rescues</text>
+          <text x="360" y="171" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#292524">* 5 QA pillars + rubric.json</text>
+          <text x="360" y="193" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#292524">* Emits Ticket + Spec Card</text>
+          <text x="360" y="218" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">read-only (auto_cases)</text>
+        </g>
+
+        <path d="M 604 148 Q 638 158 671 148" fill="none" stroke="#292524" stroke-width="1.8" stroke-linecap="round" marker-end="url(#pencil-arrow)"/>
+        <text x="638" y="133" text-anchor="middle" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#44403c">Ticket</text>
+        <text x="638" y="171" text-anchor="middle" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">+Card</text>
+
+        <g style="cursor:pointer" onclick="pick('a3')">
+          <rect x="674" y="74" width="264" height="156" fill="#fffef9" fill-opacity="0.92" rx="4"/>
+          <path d="M 682 85 Q 805 81 928 87 L 930 107 Q 805 103 680 106 Z" fill="#bbf7d0"/>
+          <path d="M 674.1 73.5 Q 805.5 75.3 936.9 74.4 Q 937.0 151.9 937.3 229.4 Q 805.5 231.3 673.8 230.3 Q 675.3 151.9 674.1 73.5" fill="none" stroke="#292524" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M 673.4 73.0 Q 805.3 74.0 937.2 74.8 Q 936.5 152.9 938.2 231.0 Q 806.7 229.4 675.1 230.4 Q 675.1 151.7 673.4 73.0" fill="none" stroke="#57534e" stroke-width="0.9" stroke-opacity="0.55" stroke-linecap="round"/>
+          <text x="686" y="100" font-family="'Segoe Print', 'Comic Sans MS', cursive, sans-serif" font-size="14" font-weight="700" fill="#14532d">3. Self-Improving Debugger</text>
+          <text x="686" y="124" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#44403c">scripts/self_improve_agent.py</text>
+          <text x="686" y="149" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#292524">* 1 Error -&gt; isolated worktree</text>
+          <text x="686" y="171" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#292524">* Hint / Chunk / Prompt / Code</text>
+          <text x="686" y="193" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" fill="#292524">* Pass L1-L4 -&gt; Draft PR</text>
+          <text x="686" y="218" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">1 bug = 1 reviewed branch</text>
+        </g>
+
+        <path d="M 152 232 Q 149 252 152 271" fill="none" stroke="#57534e" stroke-width="1.6" stroke-linecap="round" marker-start="url(#pencil-arrow)"/>
+        <path d="M 475 232 Q 478 252 475 271" fill="none" stroke="#57534e" stroke-width="1.6" stroke-linecap="round" marker-end="url(#pencil-arrow)"/>
+        <path d="M 806 232 Q 803 252 806 271" fill="none" stroke="#57534e" stroke-width="1.6" stroke-linecap="round" marker-end="url(#pencil-arrow)"/>
+
+        <g style="cursor:pointer" onclick="pick('harness')">
+          <rect x="28" y="274" width="910" height="98" fill="#faf7ff" fill-opacity="0.88" rx="4"/>
+          <path d="M 38 282 Q 250 279 448 283 L 450 299 Q 250 296 36 298 Z" fill="#ede9fe"/>
+          <path d="M 27.9 274.9 Q 482.4 275.3 936.9 273.5 Q 937.8 322.9 939.1 372.4 Q 483.1 370.7 27.1 371.6 Q 28.6 323.3 27.9 274.9" fill="none" stroke="#292524" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M 27.1 274.3 Q 482.7 275.4 938.3 273.9 Q 937.7 322.6 939.1 371.2 Q 483.7 371.2 28.3 371.1 Q 28.6 322.7 27.1 274.3" fill="none" stroke="#57534e" stroke-width="0.9" stroke-opacity="0.55" stroke-linecap="round"/>
+          <text x="44" y="295" font-family="'Segoe Print', 'Comic Sans MS', cursive, sans-serif" font-size="13" font-weight="700" fill="#4c1d95">Shared 3-Tier Harness Engineering Substrate</text>
+          <path d="M 44.0 307.4 Q 183.2 307.9 322.3 307.4 Q 321.0 334.3 321.9 361.1 Q 182.5 359.4 43.0 359.6 Q 44.4 333.5 44.0 307.4" fill="#ffffff" stroke="#44403c" stroke-width="1.4" stroke-linecap="round"/>
+          <text x="56" y="328" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" font-weight="700" fill="#1c1917">Tier 1: Persistent Memory</text>
+          <text x="56" y="348" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">decisions.md · ticket_index</text>
+          <path d="M 341.5 308.2 Q 480.5 309.5 619.4 308.7 Q 620.1 334.2 619.9 359.6 Q 481.4 359.3 343.0 360.7 Q 341.9 334.4 341.5 308.2" fill="#ffffff" stroke="#44403c" stroke-width="1.4" stroke-linecap="round"/>
+          <text x="354" y="328" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" font-weight="700" fill="#1c1917">Tier 2: Condensed Spec Cards</text>
+          <text x="354" y="348" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">logs/spec_cards/ (&lt;=45 lines)</text>
+          <path d="M 641.0 307.5 Q 781.4 307.9 921.9 307.1 Q 922.3 333.1 923.2 359.2 Q 781.8 359.4 640.4 360.2 Q 640.4 333.9 641.0 307.5" fill="#ffffff" stroke="#44403c" stroke-width="1.4" stroke-linecap="round"/>
+          <text x="654" y="328" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" font-weight="700" fill="#1c1917">Tier 3: L1-L4 Verify Gates</text>
+          <text x="654" y="348" font-family="'Cascadia Mono', Consolas, monospace" font-size="12" fill="#57534e">run_all_gates.py (CI safe)</text>
+        </g>
+
+        <path d="M 806 373 Q 806 396 480 396 Q 112 396 112 235" fill="none" stroke="#15803d" stroke-width="1.8" stroke-dasharray="5 4" stroke-linecap="round" marker-end="url(#green-arrow)"/>
+        <text x="480" y="391" text-anchor="middle" font-family="'Segoe Print', 'Comic Sans MS', sans-serif" font-size="12" font-weight="700" fill="#15803d">Merged Draft PR updates hints, chunks &amp; rules for the next live query</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card active" id="card-a1" onclick="pick('a1')">
+        <h2 class="hi-blue">1. Live Query Agent</h2>
+        <div class="path">src/agent.py · retriever_skill.py</div>
+        <ul>
+          <li>Loads tail rules from <code>memory/decisions.md</code> (up to 1500 chars).</li>
+          <li>Applies <code>query_hints.json</code> &amp; <code>chunk_enrichments.json</code> overlays.</li>
+          <li>Runs ~0.34s Jev guard and logs full trace + chunks.</li>
+        </ul>
+      </div>
+      <div class="card" id="card-a2" onclick="pick('a2')">
+        <h2 class="hi-yellow">2. Independent QA Agent</h2>
+        <div class="path">scripts/qa_agent.py · qa_rubric.json</div>
+        <ul>
+          <li>Audits un-checked &amp; Jev-rescued runs outside request time.</li>
+          <li>Scores 5 pillars + deduplicates against <code>ticket_index.md</code>.</li>
+          <li>Writes <code>ErrorTicket</code> + &lt;=45-line Spec Card.</li>
+        </ul>
+      </div>
+      <div class="card" id="card-a3" onclick="pick('a3')">
+        <h2 class="hi-green">3. Self-Improving Debugger</h2>
+        <div class="path">scripts/self_improve_agent.py</div>
+        <ul>
+          <li>Picks 1 ticket into git worktree + cloned temp Chroma.</li>
+          <li>Fixes Query Hint, Chunk, Prompt, or scoped Code (&lt;=50L).</li>
+          <li>Passes L1–L4 gates and opens a GitHub Draft PR.</li>
+        </ul>
+      </div>
+      <div class="card" id="card-harness" onclick="pick('harness')">
+        <h2 class="hi-purple">Shared 3-Tier Harness</h2>
+        <div class="path">harness_memory.py · run_all_gates.py</div>
+        <ul>
+          <li><strong>Tier 1:</strong> Shared <code>decisions.md</code> stops regressions.</li>
+          <li><strong>Tier 2:</strong> &lt;=45-line Spec Cards save token bloat.</li>
+          <li><strong>Tier 3:</strong> L1–L4 gates block broken PRs before GitHub.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function pick(id) {
+      document.querySelectorAll(".card").forEach(el => el.classList.remove("active"));
+      const card = document.getElementById("card-" + id);
+      if (card) card.classList.add("active");
+    }
+  </script>
+</body>
+</html>
