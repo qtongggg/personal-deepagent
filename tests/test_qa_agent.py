@@ -68,6 +68,7 @@ def test_audit_pending_traces_advances_cursor_skips_corrupt_and_dedupes(tmp_path
         rubric_path=str(rubric_path),
         cards_dir=str(cards_dir),
         memory_dir=str(memory_dir),
+        regressions_path=str(tmp_path / "auto_cases.json"),
     )
     assert res1["audited_runs"] == 3
     assert res1["tickets_created"] == 1
@@ -85,6 +86,7 @@ def test_audit_pending_traces_advances_cursor_skips_corrupt_and_dedupes(tmp_path
         rubric_path=str(rubric_path),
         cards_dir=str(cards_dir),
         memory_dir=str(memory_dir),
+        regressions_path=str(tmp_path / "auto_cases.json"),
     )
     assert res2["audited_runs"] == 0
     assert res2["tickets_created"] == 0
@@ -179,6 +181,7 @@ def test_audit_deduplicates_against_tickets_jsonl_and_memory_index(tmp_path):
         rubric_path=str(rubric_path),
         cards_dir=str(cards_dir),
         memory_dir=str(memory_dir),
+        regressions_path=str(tmp_path / "auto_cases.json"),
     )
     assert res["audited_runs"] == 3
     assert res["tickets_created"] == 1
@@ -532,6 +535,7 @@ def test_qa_agent_cli_subcommands(tmp_path):
             "--rubric-path", str(rubric_path),
             "--cards-dir", str(cards_dir),
             "--memory-dir", str(memory_dir),
+            "--regressions-path", str(tmp_path / "auto_cases.json"),
         ])
     assert rc_audit == 0
     spy_probes.assert_called_once()
@@ -549,3 +553,137 @@ def test_qa_agent_cli_subcommands(tmp_path):
         "--rubric-path", str(rubric_path),
     ])
     assert rc_verify == 0
+
+
+def test_audit_exports_regressions_with_mock_chunks_and_probes_flag(tmp_path):
+    from scripts.qa_agent import audit_pending_traces
+
+    log = tmp_path / "agent_runs.jsonl"
+    tickets_path = tmp_path / "error_tickets.jsonl"
+    cursor_path = tmp_path / "cursor.json"
+    cards_dir = tmp_path / "cards"
+    memory_dir = tmp_path / "mem"
+    rubric_path = tmp_path / "qa_rubric.json"
+    rubric_path.write_text("[]", encoding="utf-8")
+    reg_path = tmp_path / "auto_cases.json"
+
+    append_task_trace(
+        TaskTraceLog(
+            run_id="r_exp_1",
+            timestamp=datetime.now(timezone.utc).isoformat(),
+            query="Explain Sukuk ownership",
+            faithfulness_score=0.40,
+            status="fail",
+            failure_category="bad_chunk",
+            retrieved_chunk_ids=["c1"],
+            observed_chunks=[{"chunk_id": f"c{i}", "chunk_content": f"Chunk {i}"} for i in range(6)],
+        ),
+        log_path=str(log),
+    )
+
+    with patch("scripts.qa_agent._run_continuous_probes", return_value={"total_probes": 1}) as spy_probes:
+        res = audit_pending_traces(
+            log_path=str(log),
+            tickets_path=str(tickets_path),
+            cursor_path=str(cursor_path),
+            rubric_path=str(rubric_path),
+            cards_dir=str(cards_dir),
+            memory_dir=str(memory_dir),
+            regressions_path=str(reg_path),
+            include_probes=True,
+            auto_export_regressions=True,
+        )
+
+    assert res["new_regressions_added"] == 1
+    spy_probes.assert_called_once()
+    assert spy_probes.call_args.kwargs.get("auto_export_regressions") is True
+    exported = json.loads(reg_path.read_text(encoding="utf-8"))
+    assert len(exported) == 1
+    assert exported[0]["failure_category"] == "bad_chunk"
+    assert len(exported[0]["mock_chunks"]) == 4
+
+
+def test_verify_ticket_strict_checks_nl_tool_error_retrieval_replay_and_observed_chunks(tmp_path):
+    from scripts.qa_agent import verify_ticket
+
+    rubric_path = tmp_path / "qa_rubric.json"
+    rubric_path.write_text("[]", encoding="utf-8")
+
+    # 1. Natural-language tool_error (no "select ") with strict=True runs agent_runner
+    nl_tool_ticket = ErrorTicket(
+        ticket_id="err_nl_tool",
+        run_id="r_nl_tool",
+        category="tool_error",
+        query="How many Waqf papers were published in 2020?",
+    )
+    res_nl_fail = verify_ticket(
+        nl_tool_ticket,
+        strict=True,
+        rubric_path=str(rubric_path),
+        agent_runner=lambda q: {
+            "result": "Error executing SQL",
+            "tool_calls": [{"tool": "catalog_query", "status": "error", "error": "no such column"}],
+        },
+    )
+    assert res_nl_fail["passed"] is False
+    assert "strict_agent_replay" in res_nl_fail["checks_run"]
+
+    res_nl_pass = verify_ticket(
+        nl_tool_ticket,
+        strict=True,
+        rubric_path=str(rubric_path),
+        agent_runner=lambda q: {
+            "result": "There are 2 Waqf papers in 2020.",
+            "faithfulness_score": 0.95,
+            "tool_calls": [{"tool": "catalog_query", "status": "ok"}],
+        },
+    )
+    assert res_nl_pass["passed"] is True
+
+    # 2. retrieval_miss with strict=True and agent_runner enforces end-to-end score >= 0.80
+    ret_ticket = ErrorTicket(
+        ticket_id="err_ret_e2e",
+        run_id="r_ret_e2e",
+        category="retrieval_miss",
+        query="Sukuk Maqasid",
+    )
+    with patch("scripts.qa_agent.retrieve_knowledge_chunks", return_value=[{"chunk_id": "c1", "chunk_content": "Evidence"}]):
+        res_ret_fail = verify_ticket(
+            ret_ticket,
+            strict=True,
+            rubric_path=str(rubric_path),
+            agent_runner=lambda q: {"result": "Unsupported claim.", "faithfulness_score": 0.50},
+        )
+        assert res_ret_fail["passed"] is False
+
+        res_ret_pass = verify_ticket(
+            ret_ticket,
+            strict=True,
+            rubric_path=str(rubric_path),
+            agent_runner=lambda q: {"result": "Grounded Sukuk Maqasid answer.", "faithfulness_score": 0.90},
+        )
+        assert res_ret_pass["passed"] is True
+
+    # 3. hallucination extracts observed_chunks from json_output and runs decision eval when score is None
+    hal_ticket = ErrorTicket(
+        ticket_id="err_hal_chunks",
+        run_id="r_hal_chunks",
+        category="hallucination",
+        query="Explain Toolformer",
+    )
+    mock_jev = FaithfulnessResult(score=0.40, total_claims=2, supported_claims=0)
+    with patch("scripts.qa_agent.evaluate_faithfulness_jev", return_value=mock_jev) as spy_jev:
+        res_hal_eval = verify_ticket(
+            hal_ticket,
+            strict=True,
+            rubric_path=str(rubric_path),
+            agent_runner=lambda q: {
+                "result": "Toolformer invents quantum APIs.",
+                "faithfulness_score": None,
+                "json_output": {
+                    "observed_chunks": [{"chunk_id": "c1", "chunk_content": "Toolformer uses calculator API."}]
+                },
+            },
+        )
+    spy_jev.assert_called_once()
+    assert res_hal_eval["passed"] is False

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import sys
+import tempfile
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 import uuid
 
@@ -23,16 +24,19 @@ from src.skills.catalog_skill import catalog_tool
 import src.skills.retriever_skill as retriever_skill
 from src.skills.retriever_skill import retrieve_knowledge_chunks
 from src.utils.bug_miner import (
+    FlaggedTrace,
     check_citation_integrity,
     check_rubric_rules,
     check_sanitizer_and_layout,
     classify_trace_failure,
+    export_regression_cases,
     load_catalog_titles,
     load_qa_rubric,
 )
 from src.utils.harness_memory import (
     append_progress,
     get_open_ticket_keys,
+    load_error_tickets,
     upsert_ticket_index,
     write_spec_card,
 )
@@ -44,24 +48,26 @@ from src.utils.kb_sync import (
 )
 from src.utils.rag_evaluator import evaluate_faithfulness_jev
 from src.utils.sanitizer import build_final_response
-from src.utils.schemas import ChunkEnrichment, ErrorTicket, QaRubricRule, TaskTraceLog
+from src.utils.schemas import ChunkEnrichment, ErrorTicket, QaRubricRule, TaskTraceLog, ToolCallTrace
 from src.utils.trace_logger import get_trace_log_path
 
 logger = logging.getLogger(__name__)
 
 _ACTIVE_TICKET_STATUSES = {"OPEN", "IN_PROGRESS", "PR_OPEN", "REOPENED"}
+_ORIG_EVALUATE_FAITHFULNESS_JEV = evaluate_faithfulness_jev
 
 
 def _run_continuous_probes(
     trace_log_path: Optional[str] = None,
     regressions_path: str = "tests/regressions/auto_cases.json",
+    auto_export_regressions: bool = False,
 ) -> Dict[str, Any]:
     from scripts.continuous_eval import run_continuous_eval
 
     return run_continuous_eval(
         trace_log_path=trace_log_path,
         regressions_path=regressions_path,
-        auto_export_regressions=False,
+        auto_export_regressions=auto_export_regressions,
     )
 
 
@@ -85,32 +91,27 @@ def _load_cursor(cursor_path: str) -> Set[str]:
     return set()
 
 
+def _write_json_atomic(path: str, payload: Any) -> None:
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".qa_tmp_", suffix=".json", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+        os.replace(tmp_path, path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+
+
 def _save_cursor(cursor_path: str, audited_run_ids: Set[str]) -> None:
-    """Persist audited run_ids to cursor JSON safely."""
-    os.makedirs(os.path.dirname(os.path.abspath(cursor_path)), exist_ok=True)
+    """Persist audited run_ids to cursor JSON atomically."""
     payload = {
         "audited_run_ids": sorted(audited_run_ids),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
-    with open(cursor_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
-
-
-def _load_existing_tickets(tickets_path: str) -> List[ErrorTicket]:
-    """Read ErrorTicket entries from JSONL, skipping missing or corrupt lines."""
-    if not tickets_path or not os.path.exists(tickets_path):
-        return []
-    tickets: List[ErrorTicket] = []
-    with open(tickets_path, "r", encoding="utf-8") as f:
-        for raw in f:
-            line = raw.strip()
-            if not line:
-                continue
-            try:
-                tickets.append(ErrorTicket.model_validate(json.loads(line)))
-            except Exception as exc:
-                logger.debug(f"Skipping corrupt ticket line in {tickets_path}: {exc}")
-    return tickets
+    _write_json_atomic(cursor_path, payload)
 
 
 def _append_ticket(ticket: ErrorTicket, tickets_path: str) -> None:
@@ -141,9 +142,9 @@ def check_qa_pillars(
 
     if run_decision_eval and trace.final_answer and trace.observed_chunks:
         contexts = [
-            str(c.get("chunk_content", ""))
+            str(c.get("chunk_content") or "")
             for c in trace.observed_chunks
-            if isinstance(c, dict) and str(c.get("chunk_content", "")).strip()
+            if isinstance(c, dict) and str(c.get("chunk_content") or "").strip()
         ]
         if contexts:
             try:
@@ -179,6 +180,21 @@ def check_qa_pillars(
     return findings
 
 
+def _compact_mock_chunks(observed_chunks: Iterable[Any]) -> Optional[List[Dict[str, Any]]]:
+    compact: List[Dict[str, Any]] = []
+    for c in list(observed_chunks or [])[:4]:
+        if not isinstance(c, dict):
+            continue
+        item = {
+            k: c[k]
+            for k in ("chunk_id", "document_name", "header_path", "chunk_content", "quarantined")
+            if k in c and c[k] is not None
+        }
+        if item:
+            compact.append(item)
+    return compact or None
+
+
 def audit_pending_traces(
     log_path: Optional[str] = None,
     tickets_path: str = "logs/error_tickets.jsonl",
@@ -190,6 +206,7 @@ def audit_pending_traces(
     regressions_path: str = "tests/regressions/auto_cases.json",
     decision_eval: bool = False,
     include_probes: bool = False,
+    auto_export_regressions: bool = True,
 ) -> Dict[str, Any]:
     """Audit unaudited TaskTraceLog entries, create deduplicated ErrorTickets and <=45-line Spec Cards."""
     target_log = get_trace_log_path(log_path)
@@ -199,6 +216,7 @@ def audit_pending_traces(
         probe_summary = _run_continuous_probes(
             trace_log_path=target_log,
             regressions_path=regressions_path,
+            auto_export_regressions=auto_export_regressions,
         )
 
     audited_run_ids = _load_cursor(cursor_path)
@@ -206,7 +224,7 @@ def audit_pending_traces(
     catalog_titles = load_catalog_titles(catalog_path)
 
     open_keys: Set[Tuple[str, str]] = set(get_open_ticket_keys(memory_dir))
-    for existing_ticket in _load_existing_tickets(tickets_path):
+    for existing_ticket in load_error_tickets(tickets_path):
         if existing_ticket.status.strip().upper() in _ACTIVE_TICKET_STATUSES:
             open_keys.add(
                 (existing_ticket.query.strip().lower(), existing_ticket.category.strip().lower())
@@ -217,6 +235,7 @@ def audit_pending_traces(
     deduped_skipped = 0
     created_tickets: List[ErrorTicket] = []
     spec_cards: List[str] = []
+    flagged_for_export: List[FlaggedTrace] = []
 
     if os.path.exists(target_log):
         with open(target_log, "r", encoding="utf-8") as f:
@@ -252,17 +271,30 @@ def audit_pending_traces(
                 category = flagged.failure_category if flagged is not None else _infer_category_from_findings(pillar_findings)
                 reasons = list(dict.fromkeys((flagged.reasons if flagged else []) + pillar_findings))
 
+                observed_ids = list(trace.retrieved_chunk_ids) or [
+                    str(c.get("chunk_id"))
+                    for c in (trace.observed_chunks or [])
+                    if isinstance(c, dict) and c.get("chunk_id")
+                ]
+                flagged_for_export.append(
+                    FlaggedTrace(
+                        run_id=trace.run_id,
+                        query=trace.query,
+                        failure_category=category,
+                        reasons=reasons,
+                        retrieved_chunk_ids=observed_ids,
+                        faithfulness_score=trace.faithfulness_score,
+                        self_healing_applied=trace.self_healing_applied,
+                        mock_chunks=_compact_mock_chunks(trace.observed_chunks),
+                    )
+                )
+
                 dedupe_key = (trace.query.strip().lower(), category.strip().lower())
                 if dedupe_key in open_keys:
                     deduped_skipped += 1
                     continue
 
                 ticket_id = f"err_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
-                observed_ids = list(trace.retrieved_chunk_ids) or [
-                    str(c.get("chunk_id"))
-                    for c in (trace.observed_chunks or [])
-                    if isinstance(c, dict) and c.get("chunk_id")
-                ]
                 ticket = ErrorTicket(
                     ticket_id=ticket_id,
                     run_id=trace.run_id,
@@ -291,6 +323,13 @@ def audit_pending_traces(
 
     _save_cursor(cursor_path, audited_run_ids)
 
+    new_regressions_added = 0
+    if auto_export_regressions and flagged_for_export:
+        new_regressions_added = export_regression_cases(
+            flagged_for_export,
+            output_path=regressions_path,
+        )
+
     if audited_runs > 0 or created_tickets:
         append_progress(
             f"QA audited {audited_runs} trace(s); created {len(created_tickets)} ticket(s); skipped {deduped_skipped} duplicate(s).",
@@ -302,6 +341,7 @@ def audit_pending_traces(
         "tickets_created": len(created_tickets),
         "deduped_skipped": deduped_skipped,
         "corrupt_lines_skipped": corrupt_lines_skipped,
+        "new_regressions_added": new_regressions_added,
         "ticket_ids": [t.ticket_id for t in created_tickets],
         "spec_cards": spec_cards,
     }
@@ -343,12 +383,100 @@ def _find_bad_chunk_failures(
         has_file_enrichment = bool(
             enr is not None
             and enr.context_prefix
-            and str(c.get("chunk_content", "")).startswith(enr.context_prefix.strip())
+            and str(c.get("chunk_content") or "").startswith(enr.context_prefix.strip())
         )
         if not is_downranked and not has_inline_enrichment and not has_file_enrichment:
             failures.append(
                 f"bad_chunk_unmitigated: previously flagged chunk {cid!r} returned without quarantine, downrank, or enrichment"
             )
+    return failures
+
+
+def _extract_observed_chunks(resp: Any) -> List[Dict[str, Any]]:
+    raw_chunks = resp.get("observed_chunks") if isinstance(resp, dict) else getattr(resp, "observed_chunks", None)
+    if not raw_chunks:
+        json_out = resp.get("json_output") if isinstance(resp, dict) else getattr(resp, "json_output", None)
+        if isinstance(json_out, dict):
+            raw_chunks = json_out.get("observed_chunks")
+    if not isinstance(raw_chunks, list):
+        return []
+    return [c for c in raw_chunks if isinstance(c, dict)]
+
+
+def _extract_tool_calls(resp: Any) -> List[ToolCallTrace]:
+    raw_calls = resp.get("tool_calls") if isinstance(resp, dict) else getattr(resp, "tool_calls", None)
+    if not isinstance(raw_calls, list):
+        return []
+    parsed: List[ToolCallTrace] = []
+    for tc in raw_calls:
+        try:
+            if isinstance(tc, ToolCallTrace):
+                parsed.append(tc)
+            elif isinstance(tc, dict):
+                parsed.append(ToolCallTrace.model_validate(tc))
+        except Exception:
+            continue
+    return parsed
+
+
+def _evaluate_agent_replay(
+    ticket: ErrorTicket,
+    runner: Callable[[str], Any],
+    rubric_rules: Iterable[QaRubricRule],
+    catalog_titles: Iterable[str],
+) -> List[str]:
+    failures: List[str] = []
+    resp = runner(ticket.query)
+    if isinstance(resp, dict):
+        answer_text = str(resp.get("result") or resp.get("final_answer") or "")
+        faithfulness = resp.get("faithfulness_score")
+        loop_detected = bool(resp.get("loop_detected", False))
+    else:
+        answer_text = str(getattr(resp, "result", "") or getattr(resp, "final_answer", "") or "")
+        faithfulness = getattr(resp, "faithfulness_score", None)
+        loop_detected = bool(getattr(resp, "loop_detected", False))
+
+    observed_chunks = _extract_observed_chunks(resp)
+    tool_calls = _extract_tool_calls(resp)
+    retrieved_ids = [str(c.get("chunk_id")) for c in observed_chunks if c.get("chunk_id")]
+
+    if ticket.category == "planner_loop" and loop_detected:
+        failures.append("planner_loop_persists: loop_detected=True on replay")
+    if ticket.category == "tool_error":
+        if any(tc.status == "error" for tc in tool_calls):
+            failures.append("tool_error_persists: tool call returned error status on replay")
+        if answer_text.startswith("Error executing"):
+            failures.append(f"tool_error_persists: {answer_text[:160]}")
+
+    disable_laya = os.environ.get("DISABLE_LOCAL_LAYA", "").strip() == "1"
+    jev_mocked = evaluate_faithfulness_jev is not _ORIG_EVALUATE_FAITHFULNESS_JEV
+    has_jev_key = bool(os.environ.get("JEV_API_KEY", "").strip())
+    should_run_decision_eval = bool(
+        observed_chunks
+        and faithfulness is None
+        and (not disable_laya or jev_mocked or has_jev_key)
+    )
+
+    replay_trace = TaskTraceLog(
+        run_id=ticket.run_id,
+        timestamp=datetime.now(timezone.utc).isoformat(),
+        query=ticket.query,
+        failure_category=ticket.category,
+        tool_calls=tool_calls,
+        retrieved_chunk_ids=retrieved_ids,
+        observed_chunks=observed_chunks,
+        faithfulness_score=faithfulness,
+        loop_detected=loop_detected,
+        final_answer=answer_text,
+    )
+    failures.extend(
+        check_qa_pillars(
+            replay_trace,
+            rubric_rules,
+            catalog_titles,
+            run_decision_eval=should_run_decision_eval,
+        )
+    )
     return failures
 
 
@@ -359,6 +487,7 @@ def verify_ticket(
     rubric_path: str = "data/qa_rubric.json",
     catalog_path: str = "data/catalog.csv",
     agent_runner: Optional[Callable[[str], Any]] = None,
+    run_full_agent: bool = False,
 ) -> Dict[str, Any]:
     """Verify whether an ErrorTicket's failure has been resolved via deterministic + optional strict checks."""
     rubric_rules = load_qa_rubric(rubric_path)
@@ -383,8 +512,15 @@ def verify_ticket(
         hint = resolve_query_hint(ticket.query)
         checks_run.append("query_hint_lookup")
 
+        has_sql = "select " in ticket.query.lower()
+        will_run_agent_replay = strict and (
+            ticket.category in ("hallucination", "planner_loop")
+            or (ticket.category == "tool_error" and not has_sql)
+            or (ticket.category in ("retrieval_miss", "bad_chunk") and (agent_runner is not None or run_full_agent))
+        )
+
         # Deterministic check 1: SQL execution for tool_error
-        if ticket.category == "tool_error" and "select " in ticket.query.lower():
+        if ticket.category == "tool_error" and has_sql:
             sql_part = ticket.query.split("]", 1)[-1].strip() if ticket.query.startswith("[") else ticket.query
             checks_run.append("deterministic_sql")
             try:
@@ -395,8 +531,7 @@ def verify_ticket(
                 failures.append(f"sql_exception: {exc}")
 
         # Deterministic check 2: Sanitizer & rubric check on response draft (never ticket.query)
-        is_agent_replay = strict and ticket.category in ("hallucination", "planner_loop")
-        if not is_agent_replay:
+        if not will_run_agent_replay:
             checks_run.append("deterministic_sanitizer_and_rubric")
             draft_answer = (ticket.qa_findings or {}).get("final_answer")
             checked_answer: Optional[str] = None
@@ -413,40 +548,18 @@ def verify_ticket(
             failures.extend(check_rubric_rules(baseline_trace, rubric_rules))
 
         # Strict live/isolated replay checks
-        if strict and ticket.category in ("retrieval_miss", "bad_chunk", "hallucination", "planner_loop"):
-            if ticket.category in ("retrieval_miss", "bad_chunk"):
-                checks_run.append("strict_retrieval")
-                chunks = retrieve_knowledge_chunks(ticket.query, top_k=4)
-                if not chunks:
-                    failures.append(f"retrieval_empty: 0 chunks returned for {ticket.query!r}")
-                elif ticket.category == "bad_chunk":
-                    failures.extend(_find_bad_chunk_failures(chunks, ticket.observed_chunk_ids))
-            else:
-                checks_run.append("strict_agent_replay")
-                runner = agent_runner or _run_live_agent_turn
-                resp = runner(ticket.query)
-                if isinstance(resp, dict):
-                    answer_text = str(resp.get("result") or resp.get("final_answer") or "")
-                    faithfulness = resp.get("faithfulness_score")
-                    loop_detected = bool(resp.get("loop_detected", False))
-                else:
-                    answer_text = str(getattr(resp, "result", "") or "")
-                    faithfulness = getattr(resp, "faithfulness_score", None)
-                    loop_detected = bool(getattr(resp, "loop_detected", False))
+        if strict and ticket.category in ("retrieval_miss", "bad_chunk"):
+            checks_run.append("strict_retrieval")
+            chunks = retrieve_knowledge_chunks(ticket.query, top_k=4)
+            if not chunks:
+                failures.append(f"retrieval_empty: 0 chunks returned for {ticket.query!r}")
+            elif ticket.category == "bad_chunk":
+                failures.extend(_find_bad_chunk_failures(chunks, ticket.observed_chunk_ids))
 
-                if ticket.category == "planner_loop" and loop_detected:
-                    failures.append("planner_loop_persists: loop_detected=True on replay")
-
-                replay_trace = TaskTraceLog(
-                    run_id=ticket.run_id,
-                    timestamp=datetime.now(timezone.utc).isoformat(),
-                    query=ticket.query,
-                    failure_category=ticket.category,
-                    faithfulness_score=faithfulness,
-                    loop_detected=loop_detected,
-                    final_answer=answer_text,
-                )
-                failures.extend(check_qa_pillars(replay_trace, rubric_rules, catalog_titles, run_decision_eval=False))
+        if will_run_agent_replay:
+            checks_run.append("strict_agent_replay")
+            runner = agent_runner or _run_live_agent_turn
+            failures.extend(_evaluate_agent_replay(ticket, runner, rubric_rules, catalog_titles))
     finally:
         if chroma_dir is not None:
             if orig_chroma_directory is not None:
@@ -500,9 +613,7 @@ def add_rubric_rule(
         note=note,
     )
     existing.append(new_rule)
-    os.makedirs(os.path.dirname(os.path.abspath(rubric_path)), exist_ok=True)
-    with open(rubric_path, "w", encoding="utf-8") as f:
-        json.dump([r.model_dump() for r in existing], f, indent=2)
+    _write_json_atomic(rubric_path, [r.model_dump() for r in existing])
     return new_rule
 
 
@@ -520,6 +631,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--cards-dir", default="logs/spec_cards")
     p_audit.add_argument("--memory-dir", default="memory")
     p_audit.add_argument("--catalog-path", default="data/catalog.csv")
+    p_audit.add_argument("--regressions-path", default="tests/regressions/auto_cases.json")
+    p_audit.add_argument("--auto-export-regressions", action=argparse.BooleanOptionalAction, default=True)
 
     p_verify = sub.add_parser("verify", help="Verify an ErrorTicket")
     p_verify.add_argument("--ticket", required=True, help="Ticket ID to verify")
@@ -554,14 +667,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             cards_dir=args.cards_dir,
             memory_dir=args.memory_dir,
             catalog_path=args.catalog_path,
+            regressions_path=args.regressions_path,
             decision_eval=args.decision_eval,
             include_probes=args.include_probes,
+            auto_export_regressions=args.auto_export_regressions,
         )
         print(json.dumps(summary, indent=2, default=str))
         return 0
 
     if args.command == "verify":
-        tickets = _load_existing_tickets(args.tickets_path)
+        tickets = load_error_tickets(args.tickets_path)
         match = next((t for t in tickets if t.ticket_id == args.ticket), None)
         if match is None:
             print(json.dumps({"error": f"Ticket {args.ticket!r} not found in {args.tickets_path}"}))

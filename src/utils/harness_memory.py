@@ -7,6 +7,8 @@ Shared 3-Tier Harness Engineering Memory helpers:
 """
 
 from datetime import datetime, timezone
+import json
+import logging
 from pathlib import Path
 import re
 import threading
@@ -14,9 +16,10 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from src.utils.schemas import ErrorTicket
 
+logger = logging.getLogger(__name__)
 _MEMORY_LOCK = threading.Lock()
 _DEFAULT_MEMORY_DIR = Path(__file__).resolve().parent.parent.parent / "memory"
-_OPEN_STATUSES = {"OPEN", "IN_PROGRESS", "REOPENED"}
+_OPEN_STATUSES = {"OPEN", "IN_PROGRESS", "REOPENED", "PR_OPEN"}
 _INDEX_COLUMNS = ("ticket_id", "status", "category", "query", "run_id", "created_at", "attempts")
 
 
@@ -71,10 +74,12 @@ def load_decisions(memory_dir: Optional[str] = None) -> str:
 
 def append_decision(ticket_id: str, rule: str, memory_dir: Optional[str] = None) -> str:
     """Append a deduplicated harness invariant linked to a ticket into decisions.md."""
-    clean_rule = re.sub(r"\s+", " ", rule).strip()
+    clean_rule = re.sub(r"\s+", " ", rule or "").strip()
     norm_rule = _normalize_rule(clean_rule)
     target_dir = _resolve_memory_dir(memory_dir)
     decisions_path = target_dir / "decisions.md"
+    if not norm_rule:
+        return str(decisions_path)
 
     with _MEMORY_LOCK:
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -169,6 +174,26 @@ def upsert_ticket_index(ticket: ErrorTicket, memory_dir: Optional[str] = None) -
     return str(index_path)
 
 
+def load_error_tickets(tickets_path: Any) -> List[ErrorTicket]:
+    """Read ErrorTicket entries from a JSONL file, skipping missing or corrupt lines."""
+    if not tickets_path:
+        return []
+    path = Path(tickets_path)
+    if not path.exists():
+        return []
+    tickets: List[ErrorTicket] = []
+    with path.open("r", encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                tickets.append(ErrorTicket.model_validate(json.loads(line)))
+            except Exception as exc:
+                logger.debug(f"Skipping corrupt error ticket line in {tickets_path}: {exc}")
+    return tickets
+
+
 def get_open_ticket_keys(memory_dir: Optional[str] = None) -> Set[Tuple[str, str]]:
     """Return lowercase (query, category) keys for all currently open tickets."""
     index_path = _resolve_memory_dir(memory_dir) / "ticket_index.md"
@@ -256,7 +281,7 @@ def write_spec_card(
             continue
         cid = chunk.get("chunk_id", "unknown")
         doc = chunk.get("document_name") or "Unknown"
-        snippet = _one_line(chunk.get("chunk_content", ""), 140)
+        snippet = _one_line(chunk.get("chunk_content") or "", 140)
         lines.append(f"- `{cid}` ({_one_line(doc, 40)}): {snippet}")
 
     if final_answer:

@@ -209,29 +209,10 @@ def run_normal_query_endpoint(req: QueryRequest) -> AgentResponse:
     )
 
 
-def _load_error_tickets(tickets_path: Path) -> List[Any]:
-    """Read ErrorTicket entries from a JSONL file, ignoring missing or corrupt lines."""
-    from src.utils.schemas import ErrorTicket
-
-    if not tickets_path.exists():
-        return []
-    tickets: List[ErrorTicket] = []
-    with tickets_path.open("r", encoding="utf-8") as f:
-        for raw in f:
-            line = raw.strip()
-            if not line:
-                continue
-            try:
-                tickets.append(ErrorTicket.model_validate(json.loads(line)))
-            except Exception as exc:
-                logger.debug(f"Skipping corrupt error ticket line in {tickets_path}: {exc}")
-    return tickets
-
-
 @app.get("/api/harness/status")
 def harness_status_endpoint() -> Dict[str, Any]:
     """Return current Harness Engineering ticket, KB overlay, and decision memory counts."""
-    from src.utils.harness_memory import load_decisions
+    from src.utils.harness_memory import load_decisions, load_error_tickets
     from src.utils.kb_sync import (
         _DEFAULT_ENRICHMENTS_PATH,
         _DEFAULT_HINTS_PATH,
@@ -241,9 +222,9 @@ def harness_status_endpoint() -> Dict[str, Any]:
     from src.utils.schemas import ChunkEnrichment, QueryHint
 
     tickets_path = _resolve_overlay_path(None, "ERROR_TICKETS_PATH", _DEFAULT_ERROR_TICKETS_PATH)
-    tickets = _load_error_tickets(tickets_path)
+    tickets = load_error_tickets(tickets_path)
 
-    open_tickets = sum(1 for t in tickets if t.status.strip().upper() in {"OPEN", "REOPENED"})
+    open_tickets = sum(1 for t in tickets if t.status.strip().upper() in {"OPEN", "REOPENED", "IN_PROGRESS"})
     pr_open_tickets = sum(1 for t in tickets if t.status.strip().upper() == "PR_OPEN")
     needs_human_tickets = sum(1 for t in tickets if t.status.strip().upper() == "NEEDS_HUMAN")
 

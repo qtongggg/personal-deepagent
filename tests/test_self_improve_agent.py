@@ -342,6 +342,25 @@ def test_process_next_ticket_opens_draft_pr_and_updates_harness_memory(tmp_path,
         check=True,
     ).stdout
     assert "err_old" in decisions_content
+    assert "tests/regressions/auto_cases.json" in ls_tree
+    auto_cases_on_branch = json.loads(
+        subprocess.run(
+            ["git", "show", "origin/self-heal/err_old:tests/regressions/auto_cases.json"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    matching_cases = [c for c in auto_cases_on_branch if c.get("query") == "What is BNM Hajah?"]
+    assert len(matching_cases) == 1
+    assert matching_cases[0].get("expected_hint")
+    assert "Shariah governance context" not in matching_cases[0]["expected_hint"]
+
+    # PR body includes changed files, QA replay verdict, and pytest summary
+    assert "Changed Files" in pr_calls[0]["body"] or "data/query_hints.json" in pr_calls[0]["body"]
+    assert "QA Replay" in pr_calls[0]["body"]
+    assert "Pytest" in pr_calls[0]["body"]
 
 
 def test_process_next_ticket_chunk_enrichment_syncs_temp_chroma_without_mutating_source(tmp_path):
@@ -706,3 +725,108 @@ def test_pr_creator_exception_transitions_ticket_to_needs_human_and_cleans_workt
 
     wt_list = subprocess.run(["git", "worktree", "list"], cwd=repo, capture_output=True, text=True, check=True).stdout
     assert len([ln for ln in wt_list.splitlines() if ln.strip()]) == 1
+
+
+def test_process_next_ticket_reclones_temp_chroma_per_attempt_and_branches_from_base(tmp_path):
+    from scripts.self_improve_agent import process_next_ticket
+
+    repo = _init_mini_repo(tmp_path / "repo")
+    src_chroma = tmp_path / "src_chroma"
+    client = get_chroma_client(str(src_chroma))
+    col = client.get_or_create_collection("document_knowledge")
+    col.upsert(ids=["c1"], documents=["Clean base chunk."], metadatas=[{"document_name": "IRP 5"}])
+
+    # Move HEAD to a non-dev branch so branching from base_branch='dev' is observable
+    subprocess.run(["git", "checkout", "-b", "other-branch"], cwd=repo, check=True, capture_output=True)
+    (repo / "ONLY_ON_OTHER.txt").write_text("other\n", encoding="utf-8")
+    subprocess.run(["git", "add", "ONLY_ON_OTHER.txt"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "other commit"], cwd=repo, check=True, capture_output=True)
+
+    tickets_path = tmp_path / "tickets.jsonl"
+    ticket = ErrorTicket(
+        ticket_id="err_retry_chroma",
+        run_id="run_rc_1",
+        status="OPEN",
+        category="bad_chunk",
+        query="IRP 5",
+        observed_chunk_ids=["c1"],
+        created_at="2026-12-19T06:00:00Z",
+    )
+    _write_tickets(tickets_path, [ticket])
+
+    seen_chroma_dirs = []
+    seen_other_file = []
+
+    def fake_remediation(worktree_dir, layer, ticket, spec_card_text, temp_chroma_dir, last_failure):
+        seen_other_file.append(os.path.exists(os.path.join(worktree_dir, "ONLY_ON_OTHER.txt")))
+        t_client = get_chroma_client(temp_chroma_dir)
+        t_col = t_client.get_or_create_collection("document_knowledge")
+        got = t_col.get(ids=["c1"])
+        seen_chroma_dirs.append({"dir": temp_chroma_dir, "doc": got["documents"][0]})
+        if len(seen_chroma_dirs) == 1:
+            # Attempt 1 mutates temp_chroma_dir before failing gates
+            t_col.upsert(ids=["c1"], documents=["MUTATED BY ATTEMPT 1"], metadatas=[{"document_name": "IRP 5"}])
+        return {"applied": True, "layer": layer, "decision_rule": "Test rule."}
+
+    attempt_num = {"n": 0}
+
+    def fake_gates(repo_dir, **kwargs):
+        attempt_num["n"] += 1
+        return {"passed": attempt_num["n"] == 2, "reason": "fail attempt 1" if attempt_num["n"] == 1 else "ok"}
+
+    res = process_next_ticket(
+        tickets_path=str(tickets_path),
+        repo_root=str(repo),
+        memory_dir=str(tmp_path / "mem"),
+        chroma_dir=str(src_chroma),
+        base_branch="dev",
+        create_pr=False,
+        remediation_fn=fake_remediation,
+        gates_runner=fake_gates,
+    )
+    assert res["final_status"] == "VERIFIED"
+    assert len(seen_chroma_dirs) == 2
+    assert seen_chroma_dirs[0]["doc"] == "Clean base chunk."
+    assert seen_chroma_dirs[1]["doc"] == "Clean base chunk."
+    assert seen_chroma_dirs[0]["dir"] != seen_chroma_dirs[1]["dir"]
+    assert not os.path.exists(seen_chroma_dirs[0]["dir"])
+    assert not os.path.exists(seen_chroma_dirs[1]["dir"])
+    # Worktree branched from dev, so ONLY_ON_OTHER.txt must NOT exist in worktree
+    assert seen_other_file == [False, False]
+
+
+def test_run_all_gates_skip_diff_cap_and_isolated_l2_l3_temp_chroma(tmp_path, monkeypatch):
+    from scripts.run_all_gates import main as gates_main, run_all_gates
+
+    repo = _init_mini_repo(tmp_path / "repo")
+    extra_lines = "\n".join(f"- Rule {i}" for i in range(60))
+    (repo / "AGENT.md").write_text(f"# Agent Instructions\n\n{extra_lines}\n", encoding="utf-8")
+
+    # max_changed_lines=0 skips diff cap
+    res_zero = run_all_gates(str(repo), max_changed_lines=0, run_pytest=False, ci_safe=True)
+    assert res_zero["passed"] is True
+
+    # CLI --skip-diff-cap skips diff cap while keeping L1+L4 active
+    rc = gates_main(["--repo-dir", str(repo), "--ci-safe", "--skip-pytest", "--skip-diff-cap"])
+    assert rc == 0
+
+    # When temp_chroma_dir=None, run_all_gates creates one managed temp dir shared by L2 & L3 and cleans it up
+    captured_dirs = {}
+
+    def spy_l2(repo_dir, run_pytest, temp_chroma_dir):
+        captured_dirs["l2"] = temp_chroma_dir
+        assert temp_chroma_dir is not None and os.path.isdir(temp_chroma_dir)
+        return {"passed": True, "failures": []}
+
+    def spy_l3(repo_dir, ticket, temp_chroma_dir, agent_runner, run_pytest, ci_safe):
+        captured_dirs["l3"] = temp_chroma_dir
+        assert temp_chroma_dir is not None and os.path.isdir(temp_chroma_dir)
+        return {"passed": True, "failures": []}
+
+    monkeypatch.setattr("scripts.run_all_gates._run_l2_checks", spy_l2)
+    monkeypatch.setattr("scripts.run_all_gates._run_l3_checks", spy_l3)
+
+    iso_res = run_all_gates(str(repo), max_changed_lines=0, temp_chroma_dir=None, run_pytest=True, ci_safe=False)
+    assert iso_res["passed"] is True
+    assert captured_dirs["l2"] == captured_dirs["l3"]
+    assert not os.path.exists(captured_dirs["l2"])

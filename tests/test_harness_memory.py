@@ -38,10 +38,38 @@ def test_harness_memory_decisions_and_ticket_index(tmp_path):
     upsert_ticket_index(t, memory_dir=str(tmp_path))
     assert ("what tools?", "retrieval_miss") in get_open_ticket_keys(memory_dir=str(tmp_path))
 
+    # PR_OPEN must remain in open_ticket_keys for deduplication
+    t_pr_open = t.model_copy(update={"status": "PR_OPEN"})
+    upsert_ticket_index(t_pr_open, memory_dir=str(tmp_path))
+    assert ("what tools?", "retrieval_miss") in get_open_ticket_keys(memory_dir=str(tmp_path))
+
     # Resolving the ticket updates index and removes it from open keys
     t_resolved = t.model_copy(update={"status": "RESOLVED"})
     upsert_ticket_index(t_resolved, memory_dir=str(tmp_path))
     assert ("what tools?", "retrieval_miss") not in get_open_ticket_keys(memory_dir=str(tmp_path))
+
+    # Empty/whitespace rule must not be written
+    before_decisions = load_decisions(memory_dir=str(tmp_path))
+    append_decision("err_001", "   \n\t  ", memory_dir=str(tmp_path))
+    assert load_decisions(memory_dir=str(tmp_path)) == before_decisions
+
+
+def test_load_error_tickets_reads_valid_and_skips_corrupt(tmp_path):
+    from src.utils.harness_memory import load_error_tickets
+    from src.utils.schemas import ErrorTicket
+
+    missing = tmp_path / "missing.jsonl"
+    assert load_error_tickets(str(missing)) == []
+
+    tickets_file = tmp_path / "tickets.jsonl"
+    t1 = ErrorTicket(ticket_id="err_1", run_id="r1", category="tool_error", query="SELECT 1")
+    tickets_file.write_text(
+        json.dumps(t1.model_dump()) + "\n\n{corrupt json\n",
+        encoding="utf-8",
+    )
+    loaded = load_error_tickets(str(tickets_file))
+    assert len(loaded) == 1
+    assert loaded[0].ticket_id == "err_1"
 
 
 def test_append_progress_writes_entry(tmp_path):
@@ -152,3 +180,11 @@ def test_create_deep_research_agent_injects_active_decisions(monkeypatch):
 
     agent_mod.create_deep_research_agent(model=MockChatModel(responses=["ok"]))
     assert "Always cite exact catalog URLs." in captured["system_prompt"]
+
+    # Newest tail ([-1500:]) should be injected when decisions exceed 1500 chars
+    old_lines = "\n".join(f"- [err_old_{i}] Old rule number {i} " + ("x" * 60) for i in range(25))
+    newest_rule = "- [err_newest] ALWAYS prioritize the newest invariant."
+    monkeypatch.setattr(agent_mod, "load_decisions", lambda: f"{old_lines}\n{newest_rule}")
+    agent_mod.create_deep_research_agent(model=MockChatModel(responses=["ok"]))
+    assert "ALWAYS prioritize the newest invariant." in captured["system_prompt"]
+    assert "err_old_0" not in captured["system_prompt"]

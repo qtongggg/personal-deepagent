@@ -263,6 +263,7 @@ def test_harness_status_and_qa_run_endpoints(monkeypatch, tmp_path):
     # Seed tickets, overlays, and decisions
     tickets = [
         ErrorTicket(ticket_id="err_1", run_id="r1", status="OPEN", category="retrieval_miss", query="q1"),
+        ErrorTicket(ticket_id="err_1b", run_id="r1b", status="IN_PROGRESS", category="tool_error", query="q1b"),
         ErrorTicket(ticket_id="err_2", run_id="r2", status="PR_OPEN", category="bad_chunk", query="q2", pr_url="https://example.com/pr/1"),
         ErrorTicket(ticket_id="err_3", run_id="r3", status="NEEDS_HUMAN", category="hallucination", query="q3"),
         ErrorTicket(ticket_id="err_4", run_id="r4", status="VERIFIED_MERGED", category="citation_error", query="q4"),
@@ -288,14 +289,14 @@ def test_harness_status_and_qa_run_endpoints(monkeypatch, tmp_path):
     res = client.get("/api/harness/status")
     assert res.status_code == 200
     body = res.json()
-    assert body["open_tickets"] == 1
+    assert body["open_tickets"] == 2
     assert body["pr_open_tickets"] == 1
     assert body["needs_human_tickets"] == 1
     assert body["query_hints_count"] == 2
     assert body["chunk_enrichments_count"] == 1
     assert body["decisions_count"] == 2
     assert isinstance(body.get("recent_tickets"), list)
-    assert len(body["recent_tickets"]) == 4
+    assert len(body["recent_tickets"]) == 5
 
     # POST /api/qa/run with empty body and explicit decision_eval payload
     import scripts.qa_agent as qa_mod

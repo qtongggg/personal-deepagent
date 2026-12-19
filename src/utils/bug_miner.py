@@ -28,6 +28,7 @@ class FlaggedTrace(BaseModel):
     retrieved_chunk_ids: List[str] = Field(default_factory=list)
     faithfulness_score: Optional[float] = None
     self_healing_applied: bool = False
+    mock_chunks: Optional[List[Dict[str, Any]]] = None
 
 
 class FixProposal(BaseModel):
@@ -189,16 +190,17 @@ def export_regression_cases(
         if not item.query.strip() or key in seen_keys:
             continue
         seen_keys.add(key)
-        existing.append(
-            {
-                "trace_id": item.run_id,
-                "query": item.query,
-                "failure_category": item.failure_category,
-                "reasons": item.reasons,
-                "expected_behavior": expected_by_cat.get(item.failure_category, "pass all invariants"),
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            }
-        )
+        entry: Dict[str, Any] = {
+            "trace_id": item.run_id,
+            "query": item.query,
+            "failure_category": item.failure_category,
+            "reasons": item.reasons,
+            "expected_behavior": expected_by_cat.get(item.failure_category, "pass all invariants"),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if item.mock_chunks is not None:
+            entry["mock_chunks"] = item.mock_chunks
+        existing.append(entry)
         added += 1
 
     with open(abs_path, "w", encoding="utf-8") as f:

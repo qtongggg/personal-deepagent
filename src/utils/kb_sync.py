@@ -198,7 +198,7 @@ def apply_chunk_overlays(
             clean_chunks.append(c_copy)
             continue
 
-        content = str(c_copy.get("chunk_content", ""))
+        content = str(c_copy.get("chunk_content") or "")
         prefix = enr.context_prefix.strip() if enr.context_prefix else ""
         body = content
         if prefix and body.startswith(prefix):
@@ -243,7 +243,9 @@ def sync_enrichments_to_chroma(enrichments_path: str, chroma_client: Any = None)
     client = chroma_client if chroma_client is not None else get_chroma_client()
     collection = client.get_or_create_collection("document_knowledge")
 
-    target_ids = [e.chunk_id for e in enrichments]
+    enrichments_by_id: Dict[str, ChunkEnrichment] = {e.chunk_id: e for e in enrichments}
+    deduped_enrichments = list(enrichments_by_id.values())
+    target_ids = list(enrichments_by_id.keys())
     existing = collection.get(ids=target_ids)
     if not existing or not existing.get("ids"):
         return 0
@@ -260,18 +262,25 @@ def sync_enrichments_to_chroma(enrichments_path: str, chroma_client: Any = None)
     upsert_docs: List[str] = []
     upsert_metas: List[Dict[str, Any]] = []
 
-    for enr in enrichments:
+    for enr in deduped_enrichments:
         if enr.chunk_id not in existing_map:
             continue
         old_doc, old_meta = existing_map[enr.chunk_id]
-        new_doc = old_doc
+        old_prefix = str(old_meta.get("context_prefix") or "").strip()
+        body = old_doc
+        if old_prefix and body.startswith(old_prefix):
+            body = body[len(old_prefix) :].lstrip("\n")
+
+        new_doc = body
         new_meta = dict(old_meta)
 
-        if enr.context_prefix:
+        if enr.context_prefix and enr.context_prefix.strip():
             prefix = enr.context_prefix.strip()
             new_meta["context_prefix"] = prefix
             if not new_doc.startswith(prefix):
                 new_doc = f"{prefix}\n\n{new_doc}" if new_doc else prefix
+        else:
+            new_meta.pop("context_prefix", None)
 
         new_meta["expand_neighbors"] = bool(enr.expand_neighbors)
         if enr.downrank_for_patterns:

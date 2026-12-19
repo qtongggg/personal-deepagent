@@ -181,6 +181,71 @@ def test_sync_enrichments_to_chroma_is_idempotent(tmp_path):
     assert client.collection.data["c1"]["meta"]["expand_neighbors"] is True
 
 
+def test_sync_enrichments_to_chroma_dedups_and_replaces_stale_prefix(tmp_path):
+    from src.utils.kb_sync import apply_chunk_overlays, sync_enrichments_to_chroma
+
+    enr_file = tmp_path / "chunk_enrichments.json"
+    enr_file.write_text(
+        json.dumps(
+            [
+                {"chunk_id": "c1", "context_prefix": "[Old: First]", "expand_neighbors": False},
+                {"chunk_id": "c1", "context_prefix": "[New: Updated]", "expand_neighbors": True},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    class _FakeCollection:
+        def __init__(self):
+            self.data = {
+                "c1": {
+                    "doc": "[Old: Stale]\n\nOriginal passage.",
+                    "meta": {"chunk_id": "c1", "context_prefix": "[Old: Stale]"},
+                },
+            }
+
+        def get(self, ids=None, **kwargs):
+            # Fail loudly if duplicate IDs are passed
+            assert len(ids) == len(set(ids)), f"Duplicate IDs passed to collection.get: {ids}"
+            found_ids, docs, metas = [], [], []
+            for cid in ids or []:
+                if cid in self.data:
+                    found_ids.append(cid)
+                    docs.append(self.data[cid]["doc"])
+                    metas.append(dict(self.data[cid]["meta"]))
+            return {"ids": found_ids, "documents": docs, "metadatas": metas}
+
+        def upsert(self, ids, documents, metadatas):
+            assert len(ids) == len(set(ids)), f"Duplicate IDs passed to collection.upsert: {ids}"
+            for cid, doc, meta in zip(ids, documents, metadatas):
+                self.data[cid] = {"doc": doc, "meta": dict(meta)}
+
+    class _FakeClient:
+        def __init__(self):
+            self.collection = _FakeCollection()
+
+        def get_or_create_collection(self, name):
+            return self.collection
+
+    client = _FakeClient()
+    updated = sync_enrichments_to_chroma(str(enr_file), chroma_client=client)
+    assert updated == 1
+    doc_after = client.collection.data["c1"]["doc"]
+    assert doc_after == "[New: Updated]\n\nOriginal passage."
+    assert "[Old: Stale]" not in doc_after
+    assert "[Old: First]" not in doc_after
+    assert client.collection.data["c1"]["meta"]["context_prefix"] == "[New: Updated]"
+
+    # Explicit None chunk_content must never become "None"
+    out = apply_chunk_overlays(
+        [{"chunk_id": "c1", "chunk_content": None}],
+        "test query",
+        enrichments_path=str(enr_file),
+    )
+    assert out[0]["chunk_content"] == "[New: Updated]"
+    assert "None" not in out[0]["chunk_content"]
+
+
 def test_retrieve_knowledge_chunks_applies_query_hint_and_chunk_overlays(tmp_path, monkeypatch):
     from src.skills.retriever_skill import retrieve_knowledge_chunks
 

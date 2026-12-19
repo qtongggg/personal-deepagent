@@ -72,13 +72,16 @@ def verify_regression_case(case: Dict[str, Any]) -> None:
             if expected_hint:
                 needle = str(expected_hint).lower()
                 hint_ok = hint is not None and needle in hint.rewritten_query.lower()
-                chunk_ok = any(needle in str(c.get("chunk_content", "")).lower() for c in chunks)
+                chunk_ok = any(needle in str(c.get("chunk_content") or "").lower() for c in chunks)
                 assert hint_ok or chunk_ok, (
                     f"Expected hint/content {expected_hint!r} not matched in hint or mock_chunks"
                 )
         elif _is_ci_env() and _chroma_dir_missing():
             hint = resolve_query_hint(query)
-            if expected_hint and hint is not None:
+            if expected_hint:
+                assert hint is not None, (
+                    f"Expected query hint matching {expected_hint!r} for query={query!r}, got None"
+                )
                 assert str(expected_hint).lower() in hint.rewritten_query.lower()
         else:
             chunks = retrieve_knowledge_chunks(query, top_k=4)
@@ -136,4 +139,35 @@ def test_verify_regression_case_uses_mock_fixture_when_chroma_absent(tmp_path, m
         "mock_chunks": [{"chunk_id": "c_clean", "chunk_content": "Clean Sukuk passage"}],
     }
     verify_regression_case(bad_chunk_case)
+
+
+def test_verify_regression_case_ci_missing_chroma_requires_expected_hint_match(tmp_path, monkeypatch):
+    """When CI & .chroma missing and mock_chunks is None, expected_hint must fail if resolve_query_hint returns None."""
+    hints_file = tmp_path / "query_hints.json"
+    hints_file.write_text("[]", encoding="utf-8")
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "missing_chroma"))
+    monkeypatch.setenv("QUERY_HINTS_PATH", str(hints_file))
+
+    case = {
+        "trace_id": "t_hint_req",
+        "failure_category": "retrieval_miss",
+        "query": "What external tools does Toolformer learn?",
+        "expected_hint": "calculator",
+        "mock_chunks": None,
+    }
+    with pytest.raises(AssertionError):
+        verify_regression_case(case)
+
+    hints_file.write_text(
+        json.dumps([
+            {
+                "hint_id": "h_calc",
+                "pattern": "external tools does Toolformer learn",
+                "rewritten_query": "Toolformer external tools calculator QA Wikipedia",
+            }
+        ]),
+        encoding="utf-8",
+    )
+    verify_regression_case(case)
 

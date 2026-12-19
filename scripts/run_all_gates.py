@@ -92,7 +92,7 @@ def _count_py_md_changed_lines(repo_dir: str, base_ref: str) -> int:
 
 def _run_l1_checks(
     repo_dir: str,
-    max_changed_lines: int,
+    max_changed_lines: Optional[int],
     base_ref: str,
 ) -> Dict[str, Any]:
     failures: List[str] = []
@@ -144,7 +144,7 @@ def _run_l1_checks(
                         os.remove(tmp_js)
 
     changed_lines = _count_py_md_changed_lines(repo_dir, base_ref)
-    if changed_lines > max_changed_lines:
+    if max_changed_lines is not None and max_changed_lines > 0 and changed_lines > max_changed_lines:
         failures.append(
             f"L1 diff guard failed: {changed_lines} changed Python/Markdown lines > {max_changed_lines}"
         )
@@ -407,7 +407,7 @@ def _run_l4_checks(repo_dir: str, base_ref: str) -> Dict[str, Any]:
 def run_all_gates(
     repo_dir: str,
     ticket: Optional[ErrorTicket] = None,
-    max_changed_lines: int = 50,
+    max_changed_lines: Optional[int] = 50,
     temp_chroma_dir: Optional[str] = None,
     tickets_base_ref: str = "HEAD",
     agent_runner: Optional[Any] = None,
@@ -416,17 +416,27 @@ def run_all_gates(
 ) -> Dict[str, Any]:
     """Run Tier-3 L1-L4 verification gates inside repo_dir and return structured pass/fail summary."""
     abs_repo = os.path.abspath(repo_dir)
-    l1 = _run_l1_checks(abs_repo, max_changed_lines=max_changed_lines, base_ref=tickets_base_ref)
-    l2 = _run_l2_checks(abs_repo, run_pytest=run_pytest, temp_chroma_dir=temp_chroma_dir)
-    l3 = _run_l3_checks(
-        abs_repo,
-        ticket=ticket,
-        temp_chroma_dir=temp_chroma_dir,
-        agent_runner=agent_runner,
-        run_pytest=run_pytest,
-        ci_safe=ci_safe,
-    )
-    l4 = _run_l4_checks(abs_repo, base_ref=tickets_base_ref)
+    created_temp_chroma = False
+    chroma_to_use = temp_chroma_dir
+    if chroma_to_use is None:
+        chroma_to_use = tempfile.mkdtemp(prefix="gates_chroma_")
+        created_temp_chroma = True
+
+    try:
+        l1 = _run_l1_checks(abs_repo, max_changed_lines=max_changed_lines, base_ref=tickets_base_ref)
+        l2 = _run_l2_checks(abs_repo, run_pytest=run_pytest, temp_chroma_dir=chroma_to_use)
+        l3 = _run_l3_checks(
+            abs_repo,
+            ticket=ticket,
+            temp_chroma_dir=chroma_to_use,
+            agent_runner=agent_runner,
+            run_pytest=run_pytest,
+            ci_safe=ci_safe,
+        )
+        l4 = _run_l4_checks(abs_repo, base_ref=tickets_base_ref)
+    finally:
+        if created_temp_chroma and chroma_to_use and os.path.exists(chroma_to_use):
+            shutil.rmtree(chroma_to_use, ignore_errors=True)
 
     all_failures = l1["failures"] + l2["failures"] + l3["failures"] + l4["failures"]
     passed = l1["passed"] and l2["passed"] and l3["passed"] and l4["passed"]
@@ -453,11 +463,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--chroma-dir", default=None)
     parser.add_argument("--ci-safe", action="store_true", help="Run L1+L2+L4 without local .chroma/ or live replay")
     parser.add_argument("--skip-pytest", action="store_true", help="Skip pytest execution (L1+L4 only)")
+    parser.add_argument("--skip-diff-cap", action="store_true", help="Skip max_changed_lines diff guard for PR checks")
     args = parser.parse_args(argv)
 
     result = run_all_gates(
         repo_dir=args.repo_dir,
-        max_changed_lines=args.max_lines,
+        max_changed_lines=None if args.skip_diff_cap else args.max_lines,
         temp_chroma_dir=args.chroma_dir,
         tickets_base_ref=args.base_ref,
         run_pytest=not args.skip_pytest,

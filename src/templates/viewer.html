@@ -1476,7 +1476,6 @@
       try {
         const res = await fetch("/api/telemetry?limit=15");
         if (!res.ok) {
-          await harnessPromise;
           return;
         }
         const data = await res.json();

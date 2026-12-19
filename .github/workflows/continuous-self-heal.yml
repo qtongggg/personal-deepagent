@@ -8,12 +8,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  continuous-self-heal:
+  ci-gates:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -30,18 +31,52 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      - name: Run CI-safe L1+L2+L4 verification gates
+      - name: Run CI-safe L1+L2+L4 verification gates (PR diff vs base branch)
+        if: github.event_name == 'pull_request'
         env:
           DISABLE_LOCAL_LAYA: "1"
-        run: python scripts/run_all_gates.py --ci-safe
+        run: python scripts/run_all_gates.py --ci-safe --base-ref "origin/${{ github.base_ref }}" --skip-diff-cap
+
+      - name: Run CI-safe L1+L2+L4 verification gates (schedule/manual)
+        if: github.event_name != 'pull_request'
+        env:
+          DISABLE_LOCAL_LAYA: "1"
+        run: |
+          BASE_REF="HEAD"
+          if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            BASE_REF="HEAD~1"
+          fi
+          python scripts/run_all_gates.py --ci-safe --base-ref "$BASE_REF" --skip-diff-cap
 
       - name: Run full Pytest suite (CI-safe, no local Chroma required)
         env:
           DISABLE_LOCAL_LAYA: "1"
         run: python -m pytest -q
 
+  continuous-self-heal:
+    needs: ci-gates
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
       - name: Run QA Audit when trace log exists (schedule/manual only)
-        if: github.event_name != 'pull_request'
         env:
           DISABLE_LOCAL_LAYA: "1"
         run: |
@@ -52,7 +87,6 @@ jobs:
           fi
 
       - name: Process next OPEN ticket to Draft PR (schedule/manual only)
-        if: github.event_name != 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

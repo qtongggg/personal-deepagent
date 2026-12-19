@@ -42,6 +42,7 @@ from src.utils.harness_memory import (
     append_decision,
     append_progress,
     load_decisions,
+    load_error_tickets,
     upsert_ticket_index,
 )
 from src.utils.kb_sync import _load_overlay_items, sync_enrichments_to_chroma
@@ -198,22 +199,6 @@ def _ticket_file_lock(tickets_path: str, timeout_sec: float = 10.0) -> Iterator[
                     pass
 
 
-def _read_tickets_unlocked(tickets_path: str) -> List[ErrorTicket]:
-    if not os.path.exists(tickets_path):
-        return []
-    tickets: List[ErrorTicket] = []
-    with open(tickets_path, "r", encoding="utf-8") as f:
-        for raw in f:
-            line = raw.strip()
-            if not line:
-                continue
-            try:
-                tickets.append(ErrorTicket.model_validate(json.loads(line)))
-            except Exception as exc:
-                logger.warning(f"Skipping invalid ticket line in {tickets_path}: {exc}")
-    return tickets
-
-
 def _write_tickets_atomic_unlocked(tickets_path: str, tickets: List[ErrorTicket]) -> None:
     parent = os.path.dirname(os.path.abspath(tickets_path))
     os.makedirs(parent, exist_ok=True)
@@ -236,7 +221,7 @@ def _claim_oldest_open_ticket(
     if not os.path.exists(tickets_path):
         return None
     with _ticket_file_lock(tickets_path):
-        tickets = _read_tickets_unlocked(tickets_path)
+        tickets = load_error_tickets(tickets_path)
         open_candidates = [
             (idx, t)
             for idx, t in enumerate(tickets)
@@ -262,7 +247,7 @@ def _update_ticket_record(
     host_memory_dir: Optional[str] = None,
 ) -> None:
     with _ticket_file_lock(tickets_path):
-        tickets = _read_tickets_unlocked(tickets_path)
+        tickets = load_error_tickets(tickets_path)
         replaced = False
         for idx, existing in enumerate(tickets):
             if existing.ticket_id == ticket.ticket_id:
@@ -316,6 +301,87 @@ def _resolve_gates_fn(gates_runner: Optional[Callable[..., Dict[str, Any]]]) -> 
     return _gates_module.run_all_gates
 
 
+def _derive_query_hint_terms(ticket: ErrorTicket) -> str:
+    raw_q = re.sub(r"\s+", " ", (ticket.query or "")).strip()
+    tokens = re.findall(r"[A-Za-z0-9_-]{3,}", raw_q)
+    stopwords = {
+        "the", "and", "for", "with", "what", "when", "where", "which",
+        "how", "does", "are", "was", "were", "from", "into", "that",
+        "this", "explain", "describe", "compare",
+    }
+    keywords: List[str] = []
+    seen = set()
+    for tok in tokens:
+        low = tok.lower()
+        if low in stopwords or low in seen:
+            continue
+        seen.add(low)
+        keywords.append(tok)
+    extra = " ".join(keywords[:6])
+    if extra and extra.lower() != raw_q.lower():
+        return f"{raw_q} {extra} evidence summary"
+    return f"{raw_q} evidence summary"
+
+
+def _upsert_worktree_regression_case(
+    worktree_dir: str,
+    ticket: ErrorTicket,
+    layer: str,
+    rem_info: Dict[str, Any],
+) -> None:
+    """Append or update the resolved regression case in worktree_dir/tests/regressions/auto_cases.json."""
+    reg_path = Path(worktree_dir) / "tests" / "regressions" / "auto_cases.json"
+    reg_path.parent.mkdir(parents=True, exist_ok=True)
+    existing: List[Dict[str, Any]] = []
+    if reg_path.exists():
+        try:
+            loaded = json.loads(reg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                existing = loaded
+        except Exception:
+            existing = []
+
+    key = ((ticket.query or "").strip().lower(), (ticket.category or "").strip().lower())
+    entry: Dict[str, Any] = {
+        "trace_id": ticket.run_id,
+        "ticket_id": ticket.ticket_id,
+        "query": ticket.query,
+        "failure_category": ticket.category,
+        "resolved_layer": layer,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if layer == "query_hint" and rem_info.get("rewritten_query"):
+        entry["expected_hint"] = str(rem_info["rewritten_query"])
+    elif layer == "chunk_enrichment":
+        chunk_ids = list(ticket.observed_chunk_ids or []) or [f"ticket_{ticket.ticket_id}_placeholder"]
+        entry["mock_chunks"] = [
+            {
+                "chunk_id": cid,
+                "chunk_content": f"Evidence for {(ticket.query or '').strip()[:120]}",
+            }
+            for cid in chunk_ids[:4]
+        ]
+
+    updated = False
+    for idx, item in enumerate(existing):
+        if not isinstance(item, dict):
+            continue
+        item_key = (
+            str(item.get("query") or "").strip().lower(),
+            str(item.get("failure_category") or "").strip().lower(),
+        )
+        if item_key == key:
+            merged = dict(item)
+            merged.update(entry)
+            existing[idx] = merged
+            updated = True
+            break
+    if not updated:
+        existing.append(entry)
+
+    reg_path.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
+
+
 def _build_query_hint_remediation(
     worktree_dir: str,
     ticket: ErrorTicket,
@@ -325,7 +391,7 @@ def _build_query_hint_remediation(
     hints_path.parent.mkdir(parents=True, exist_ok=True)
     existing = _load_overlay_items(hints_path, QueryHint)
 
-    rewritten = f"{ticket.query.strip()} definition explanation Shariah governance context"
+    rewritten = _derive_query_hint_terms(ticket)
     if model is not None:
         resp = model.invoke([
             HumanMessage(
@@ -356,6 +422,7 @@ def _build_query_hint_remediation(
         "applied": True,
         "layer": "query_hint",
         "target_file": "data/query_hints.json",
+        "rewritten_query": hint.rewritten_query,
         "decision_rule": f"Use query hint '{hint.hint_id}' for retrieval queries matching '{hint.pattern[:80]}'.",
     }
 
@@ -578,7 +645,7 @@ def process_next_ticket(
     active_remediation_fn = remediation_fn or patch_fn
 
     if dry_run:
-        existing = _read_tickets_unlocked(tickets_path)
+        existing = load_error_tickets(tickets_path)
         open_candidates = [
             (idx, t) for idx, t in enumerate(existing) if t.status.strip().upper() == "OPEN"
         ]
@@ -617,16 +684,22 @@ def process_next_ticket(
     worktree_dir = tempfile.mkdtemp(prefix="self_heal_wt_")
     os.rmdir(worktree_dir)
 
-    temp_chroma_base = tempfile.mkdtemp(prefix="self_heal_chroma_")
+    temp_chroma_base: Optional[str] = None
     src_chroma = chroma_dir if chroma_dir is not None else os.path.join(abs_repo, ".chroma")
 
     wt_created = False
     keep_branch = False
 
     try:
-        clone_chroma_for_worktree(src_chroma, temp_chroma_base)
+        start_point = "HEAD"
+        for candidate_ref in (base_branch, f"origin/{base_branch}"):
+            if candidate_ref:
+                ref_proc = git_exec(["rev-parse", "--verify", candidate_ref], abs_repo)
+                if ref_proc.returncode == 0:
+                    start_point = candidate_ref
+                    break
 
-        wt_proc = git_exec(["worktree", "add", worktree_dir, "-b", branch_name], abs_repo)
+        wt_proc = git_exec(["worktree", "add", worktree_dir, "-b", branch_name, start_point], abs_repo)
         if wt_proc.returncode != 0:
             return _mark_needs_human(
                 tickets_path,
@@ -639,6 +712,10 @@ def process_next_ticket(
         last_failure = ""
         for attempt in range(1, max_attempts + 1):
             ticket.attempts += 1
+            _cleanup_temp_chroma(temp_chroma_base)
+            temp_chroma_base = tempfile.mkdtemp(prefix=f"self_heal_chroma_a{attempt}_")
+            clone_chroma_for_worktree(src_chroma, temp_chroma_base)
+
             if attempt > 1:
                 git_exec(["checkout", "--", "."], worktree_dir)
                 git_exec(["clean", "-fd"], worktree_dir)
@@ -699,7 +776,16 @@ def process_next_ticket(
                 append_decision(ticket.ticket_id, decision_rule, memory_dir=host_memory_dir)
                 append_progress(progress_msg, memory_dir=host_memory_dir)
 
+            _upsert_worktree_regression_case(worktree_dir, ticket, current_layer, rem_info)
+
             git_exec(["add", "-A"], worktree_dir)
+            diff_names_proc = git_exec(["diff", "--cached", "--name-only"], worktree_dir)
+            changed_files = [
+                ln.strip()
+                for ln in (diff_names_proc.stdout or "").splitlines()
+                if ln.strip()
+            ] if diff_names_proc.returncode == 0 else list(gate_res.get("changed_files", []))
+
             commit_msg = f"fix(self-heal): resolve {ticket.ticket_id} ({ticket.category}) via {current_layer}"
             commit_proc = git_exec(["commit", "-m", commit_msg], worktree_dir)
             if commit_proc.returncode != 0:
@@ -724,6 +810,20 @@ def process_next_ticket(
                     "worktree_cleaned": True,
                 }
 
+            layers = gate_res.get("layers") or {}
+            l2_info = layers.get("L2") or {}
+            l3_info = layers.get("L3") or {}
+            verify_info = l3_info.get("verify_ticket") or {}
+            qa_verdict = (
+                f"passed={verify_info.get('passed', l3_info.get('passed', gate_res.get('passed', True)))}"
+                f" (checks={', '.join(verify_info.get('checks_run', [])) or 'l3'})"
+            )
+            pytest_summary = (
+                f"L2={'skipped' if l2_info.get('skipped') else ('passed' if l2_info.get('passed', True) else 'failed')}, "
+                f"L3={'skipped' if not run_pytest or l3_info.get('skipped') else ('passed' if l3_info.get('passed', True) else 'failed')}"
+            )
+            files_md = ", ".join(f"`{p}`" for p in changed_files[:12]) or "`none`"
+
             pr_title = f"[Self-Heal Draft] {ticket.ticket_id}: {ticket.category}"
             pr_body = (
                 f"## Autonomous Self-Improving Debugger Draft PR\n\n"
@@ -733,6 +833,9 @@ def process_next_ticket(
                 f"- **Query:** `{ticket.query}`\n"
                 f"- **Attempts:** `{ticket.attempts}`\n"
                 f"- **Commit:** `{commit_sha}`\n"
+                f"- **Changed Files:** {files_md}\n"
+                f"- **QA Replay Verdict:** {qa_verdict}\n"
+                f"- **Pytest Summary:** {pytest_summary}\n"
                 f"- **Verification:** Tier-3 L1-L4 gates passed\n\n"
                 "_Draft PR opened automatically; human review required before merge._"
             )

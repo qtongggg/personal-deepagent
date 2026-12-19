@@ -203,9 +203,17 @@ def create_deep_research_agent(
     system_prompt = load_system_prompt()
     active_decisions = load_decisions().strip()
     if active_decisions:
+        if len(active_decisions) > 1500:
+            tail = active_decisions[-1500:]
+            nl_idx = tail.find("\n")
+            if nl_idx != -1 and nl_idx < len(tail) - 1:
+                tail = tail[nl_idx + 1 :]
+            decisions_block = tail.lstrip("\n")
+        else:
+            decisions_block = active_decisions
         system_prompt = (
             f"{system_prompt}\n\n=== ACTIVE HARNESS INVARIANTS ===\n"
-            f"{active_decisions[:1500]}"
+            f"{decisions_block}"
         )
 
     active_tools = tools if tools is not None else get_agent_tools(mode=mode)
@@ -254,7 +262,7 @@ def _record_run_trace(
                 "chunk_id": c.get("chunk_id"),
                 "document_name": c.get("document_name"),
                 "header_path": c.get("header_path"),
-                "chunk_content": str(c.get("chunk_content", ""))[:600],
+                "chunk_content": str(c.get("chunk_content") or "")[:600],
                 "rerank_score": c.get("rerank_score"),
             }
             for c in (outcome.observed_chunks or [])
