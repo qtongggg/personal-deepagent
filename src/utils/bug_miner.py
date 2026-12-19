@@ -4,15 +4,17 @@ Unknown-Bug Miner, Safe Chunk Quarantine, Regression Generator, and Human-Gated 
 """
 
 from collections import Counter
+import csv
 from datetime import datetime, timezone
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, Iterable, List, Optional, Set
 from pydantic import BaseModel, Field
 
 from src.utils.chroma import get_chroma_client
-from src.utils.schemas import TaskTraceLog
+from src.utils.schemas import QaRubricRule, TaskTraceLog
 from src.utils.trace_logger import read_task_traces
 
 logger = logging.getLogger(__name__)
@@ -49,6 +51,7 @@ class BugMinerReport(BaseModel):
 def classify_trace_failure(
     trace: TaskTraceLog,
     latency_threshold_ms: float = 30000.0,
+    include_self_healed: bool = True,
 ) -> Optional[FlaggedTrace]:
     """Inspect a TaskTraceLog for warning/failure signals and classify its root cause."""
     reasons: List[str] = []
@@ -58,7 +61,7 @@ def classify_trace_failure(
         reasons.append("tool_error")
     if trace.faithfulness_score is not None and trace.faithfulness_score < 0.80:
         reasons.append(f"faithfulness={trace.faithfulness_score:.2f}<0.80")
-    if trace.self_healing_applied:
+    if include_self_healed and trace.self_healing_applied:
         reasons.append("self_healing_triggered")
     if not trace.citation_verified:
         reasons.append("citation_unverified")
@@ -311,3 +314,179 @@ def run_bug_miner(
         new_regressions_added=added_regressions,
         fix_proposals=proposals,
     )
+
+
+def load_qa_rubric(rubric_path: str = "data/qa_rubric.json") -> List[QaRubricRule]:
+    """Load living QA rubric rules from JSON, tolerating missing or corrupt files."""
+    if not rubric_path or not os.path.exists(rubric_path):
+        return []
+    try:
+        with open(rubric_path, "r", encoding="utf-8") as f:
+            raw = f.read().strip()
+        if not raw:
+            return []
+        payload = json.loads(raw)
+        if not isinstance(payload, list):
+            return []
+    except Exception as exc:
+        logger.warning(f"Failed to read QA rubric {rubric_path}: {exc}")
+        return []
+
+    rules: List[QaRubricRule] = []
+    for item in payload:
+        try:
+            rules.append(QaRubricRule.model_validate(item))
+        except Exception as exc:
+            logger.warning(f"Skipping invalid QA rubric rule in {rubric_path}: {exc}")
+    return rules
+
+
+def load_catalog_titles(catalog_path: str = "data/catalog.csv") -> Set[str]:
+    """Load valid document_name and title strings from catalog.csv."""
+    if not catalog_path or not os.path.exists(catalog_path):
+        return set()
+    titles: Set[str] = set()
+    try:
+        with open(catalog_path, "r", encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                doc_name = str(row.get("document_name") or "").strip()
+                title = str(row.get("title") or "").strip()
+                if doc_name:
+                    titles.add(doc_name)
+                if title:
+                    titles.add(title)
+    except Exception as exc:
+        logger.warning(f"Failed to load catalog titles from {catalog_path}: {exc}")
+    return titles
+
+
+def check_sanitizer_and_layout(final_answer: Optional[str]) -> List[str]:
+    """Check final_answer for escaped pipes, table column mismatches, and leaked internal monologue."""
+    if not final_answer:
+        return []
+    findings: List[str] = []
+
+    if "\\|" in final_answer:
+        findings.append("sanitizer_escaped_pipe: literal '\\|' found in final_answer")
+
+    if "Let me " in final_answer or "I now have " in final_answer:
+        findings.append("sanitizer_leaked_monologue: internal reasoning phrase leaked into final_answer")
+
+    in_code_fence = False
+    in_table = False
+    expected_cols = 0
+    table_mismatch_reported = False
+
+    for line in final_answer.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_code_fence = not in_code_fence
+            in_table = False
+            expected_cols = 0
+            continue
+        if in_code_fence:
+            continue
+
+        if stripped.startswith("|"):
+            if not stripped.endswith("|") or len(stripped) <= 1:
+                if in_table and not table_mismatch_reported:
+                    findings.append("layout_table_pipe_mismatch: unclosed markdown table row")
+                    table_mismatch_reported = True
+                in_table = False
+                expected_cols = 0
+                continue
+
+            cols = len(stripped[1:-1].split("|"))
+            if not in_table:
+                in_table = True
+                expected_cols = cols
+                table_mismatch_reported = False
+            elif cols != expected_cols and not table_mismatch_reported:
+                findings.append(
+                    f"layout_table_pipe_mismatch: expected {expected_cols} columns, got {cols}"
+                )
+                table_mismatch_reported = True
+        else:
+            in_table = False
+            expected_cols = 0
+            table_mismatch_reported = False
+
+    return findings
+
+
+def check_citation_integrity(trace: TaskTraceLog, catalog_titles: Iterable[str]) -> List[str]:
+    """Verify citation_verified flag and check References entries against catalog titles/observed chunks."""
+    findings: List[str] = []
+    if not trace.citation_verified:
+        findings.append("citation_unverified: trace citation_verified is False")
+
+    answer = trace.final_answer or ""
+    if not answer:
+        return findings
+
+    ref_match = re.search(r"(?im)^(?:#{1,6}\s*|\*\*)?references(?:\*\*)?:?\s*$", answer)
+    if not ref_match:
+        return findings
+
+    known_titles = {str(t).strip().lower() for t in catalog_titles if str(t).strip()}
+    observed_docs = {
+        str(c.get("document_name", "")).strip().lower()
+        for c in (trace.observed_chunks or [])
+        if isinstance(c, dict)
+        and str(c.get("document_name", "")).strip()
+        and str(c.get("document_name", "")).strip().lower() != "unknown"
+    }
+    valid_refs = known_titles | observed_docs
+    if not valid_refs:
+        return findings
+
+    ref_lines: List[str] = []
+    for raw_line in answer[ref_match.end():].splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped in ("---", "***"):
+            continue
+        if stripped.startswith("#"):
+            break
+        ref_lines.append(stripped)
+
+    for ref_line in ref_lines:
+        lower_line = ref_line.lower()
+        if not any(ref in lower_line for ref in valid_refs):
+            findings.append(
+                f"citation_catalog_mismatch: reference entry does not match catalog or observed sources ({ref_line[:100]})"
+            )
+            break
+
+    return findings
+
+
+def check_rubric_rules(trace: TaskTraceLog, rubric_rules: Iterable[QaRubricRule]) -> List[str]:
+    """Evaluate living qa_rubric.json regex_absent and regex_present rules against trace."""
+    findings: List[str] = []
+    answer = trace.final_answer
+    cat_lower = (trace.failure_category or "").strip().lower()
+    query_lower = (trace.query or "").lower()
+
+    for rule in rubric_rules:
+        if not rule.pattern:
+            continue
+        scope = (rule.applies_to or "all").strip().lower()
+        if scope not in ("", "all", "*") and scope != cat_lower and scope not in query_lower:
+            continue
+
+        try:
+            if rule.check_type == "regex_absent":
+                if answer and re.search(rule.pattern, answer):
+                    findings.append(
+                        f"rubric_violation[{rule.rule_id}]: forbidden pattern matched ({rule.note or rule.pattern})"
+                    )
+            elif rule.check_type == "regex_present":
+                if answer is not None and not re.search(rule.pattern, answer):
+                    findings.append(
+                        f"rubric_violation[{rule.rule_id}]: required pattern missing ({rule.note or rule.pattern})"
+                    )
+        except re.error as exc:
+            logger.warning(f"Invalid regex in QA rubric rule {rule.rule_id}: {exc}")
+
+    return findings

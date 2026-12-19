@@ -11,6 +11,7 @@ import pytest
 
 from src.skills.catalog_skill import catalog_tool
 from src.skills.retriever_skill import retrieve_knowledge_chunks
+from src.utils.kb_sync import apply_chunk_overlays, resolve_query_hint
 from src.utils.sanitizer import build_final_response
 
 DEFAULT_AUTO_CASES_PATH = os.path.join(
@@ -30,6 +31,24 @@ def load_regression_cases(cases_path: str = DEFAULT_AUTO_CASES_PATH) -> List[Dic
         return []
 
 
+def _is_ci_env() -> bool:
+    return os.environ.get("CI", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _chroma_dir_missing() -> bool:
+    chroma_dir = (
+        os.environ.get("CHROMA_PERSIST_DIRECTORY")
+        or os.environ.get("CHROMA_PERSIST_DIR")
+        or ".chroma"
+    )
+    if not os.path.exists(chroma_dir):
+        return True
+    try:
+        return not any(os.scandir(chroma_dir))
+    except OSError:
+        return True
+
+
 def verify_regression_case(case: Dict[str, Any]) -> None:
     """Assert that a mined regression case satisfies its failure-category invariant."""
     category = case.get("failure_category", "hallucination")
@@ -37,16 +56,43 @@ def verify_regression_case(case: Dict[str, Any]) -> None:
     if not query:
         return
 
+    mock_chunks = case.get("mock_chunks")
+    expected_hint = case.get("expected_hint")
+    use_mock = mock_chunks is not None and (_is_ci_env() or _chroma_dir_missing())
+
     if category == "tool_error" and "select " in query.lower():
         sql_part = query.split("]", 1)[-1].strip() if query.startswith("[") else query
         out = catalog_tool.invoke({"query": sql_part})
         assert not out.startswith("Error executing"), f"SQL regression still failing: {out}"
     elif category == "retrieval_miss":
-        chunks = retrieve_knowledge_chunks(query, top_k=4)
-        assert len(chunks) >= 1, f"Retrieval miss regression for query={query!r}"
+        if use_mock:
+            hint = resolve_query_hint(query)
+            chunks = apply_chunk_overlays(mock_chunks, query)
+            assert len(chunks) >= 1, f"Retrieval miss mock regression for query={query!r}"
+            if expected_hint:
+                needle = str(expected_hint).lower()
+                hint_ok = hint is not None and needle in hint.rewritten_query.lower()
+                chunk_ok = any(needle in str(c.get("chunk_content", "")).lower() for c in chunks)
+                assert hint_ok or chunk_ok, (
+                    f"Expected hint/content {expected_hint!r} not matched in hint or mock_chunks"
+                )
+        elif _is_ci_env() and _chroma_dir_missing():
+            hint = resolve_query_hint(query)
+            if expected_hint and hint is not None:
+                assert str(expected_hint).lower() in hint.rewritten_query.lower()
+        else:
+            chunks = retrieve_knowledge_chunks(query, top_k=4)
+            assert len(chunks) >= 1, f"Retrieval miss regression for query={query!r}"
     elif category == "bad_chunk":
-        chunks = retrieve_knowledge_chunks(query, top_k=4)
-        assert all(not c.get("quarantined") for c in chunks), "Quarantined chunk leaked into retrieval"
+        if use_mock:
+            chunks = apply_chunk_overlays(mock_chunks, query)
+            assert len(chunks) >= 1, f"Bad-chunk mock regression returned 0 chunks for query={query!r}"
+            assert all(not c.get("quarantined") for c in chunks), "Quarantined chunk leaked into mock retrieval"
+        elif _is_ci_env() and _chroma_dir_missing():
+            return
+        else:
+            chunks = retrieve_knowledge_chunks(query, top_k=4)
+            assert all(not c.get("quarantined") for c in chunks), "Quarantined chunk leaked into retrieval"
     else:
         resp = build_final_response(query)
         assert resp.result is not None
@@ -64,3 +110,30 @@ def test_auto_cases_file_is_valid_json():
 def test_mined_regression_case(case: Dict[str, Any]):
     """Run every mined regression case from tests/regressions/auto_cases.json."""
     verify_regression_case(case)
+
+
+def test_verify_regression_case_uses_mock_fixture_when_chroma_absent(tmp_path, monkeypatch):
+    """Ensure CI/missing-.chroma runs validate retrieval regressions against mock_chunks/expected_hint."""
+    case = {
+        "trace_id": "t1",
+        "failure_category": "retrieval_miss",
+        "query": "What external tools does Toolformer learn?",
+        "expected_hint": "calculator",
+        "mock_chunks": [{"chunk_id": "c1", "chunk_content": "Toolformer uses calculator API"}],
+    }
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("CHROMA_PERSIST_DIR", str(tmp_path / "missing_chroma"))
+    verify_regression_case(case)
+
+    bad_case = dict(case, expected_hint="nonexistent_hint_token")
+    with pytest.raises(AssertionError):
+        verify_regression_case(bad_case)
+
+    bad_chunk_case = {
+        "trace_id": "t2",
+        "failure_category": "bad_chunk",
+        "query": "Sukuk",
+        "mock_chunks": [{"chunk_id": "c_clean", "chunk_content": "Clean Sukuk passage"}],
+    }
+    verify_regression_case(bad_chunk_case)
+
