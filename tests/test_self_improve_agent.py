@@ -7,10 +7,13 @@ and Tier-3 L1-L4 Verification Gates (scripts/run_all_gates.py).
 import json
 import os
 import subprocess
+import urllib.error
 from pathlib import Path
 
 from src.utils.chroma import get_chroma_client
+from src.utils.models import SafeFakeChatModel
 from src.utils.schemas import ErrorTicket
+from tests.mock_model import MockChatModel
 
 
 def _init_mini_repo(repo: Path, with_remote: bool = False) -> Path:
@@ -223,6 +226,10 @@ def test_gates_reject_oversized_diff_and_cleanup_worktree_marks_needs_human(tmp_
     _write_tickets(tickets_path, [ticket])
 
     monkeypatch.setattr(
+        "scripts.self_improve_agent.get_default_model",
+        lambda: SafeFakeChatModel(responses=["offline"]),
+    )
+    monkeypatch.setattr(
         "scripts.self_improve_agent.run_all_gates",
         lambda *args, **kwargs: {"passed": False, "reason": "diff > 50 lines"},
     )
@@ -274,6 +281,10 @@ def test_process_next_ticket_opens_draft_pr_and_updates_harness_memory(tmp_path,
         pr_calls.append({"branch": branch_name, "base": base_branch, "title": title, "body": body})
         return {"method": "gh_cli", "url": "https://github.com/org/repo/pull/99"}
 
+    monkeypatch.setattr(
+        "scripts.self_improve_agent.get_default_model",
+        lambda: SafeFakeChatModel(responses=["offline"]),
+    )
     monkeypatch.setattr(
         "scripts.self_improve_agent.run_all_gates",
         lambda *args, **kwargs: {"passed": True, "reason": "ok"},
@@ -384,3 +395,314 @@ def test_process_next_ticket_chunk_enrichment_syncs_temp_chroma_without_mutating
     orig_got = col.get(ids=["chunk_bad_01"])
     assert orig_got["documents"][0] == "Raw ambiguous text."
     assert "context_prefix" not in orig_got["metadatas"][0]
+
+
+def test_run_all_gates_l3_runs_verify_ticket_in_worktree_subprocess(tmp_path):
+    from scripts.run_all_gates import run_all_gates
+
+    repo = _init_mini_repo(tmp_path / "repo")
+    (repo / "src" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "src" / "skills" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "src" / "skills" / "catalog_skill.py").write_text(
+        "class _Tool:\n"
+        "    def invoke(self, _args):\n"
+        "        return 'Error executing: broken in worktree'\n\n"
+        "catalog_tool = _Tool()\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "add broken catalog_tool"], cwd=repo, check=True, capture_output=True)
+
+    ticket = ErrorTicket(
+        ticket_id="err_wt_l3",
+        run_id="run_wt_l3",
+        category="tool_error",
+        query="SELECT 1",
+        created_at="2026-12-19T04:00:00Z",
+    )
+
+    fail_res = run_all_gates(
+        str(repo),
+        ticket=ticket,
+        temp_chroma_dir=str(tmp_path / "chroma_wt"),
+        agent_runner=None,
+        run_pytest=False,
+        ci_safe=False,
+    )
+    assert fail_res["passed"] is False
+    assert fail_res["layers"]["L3"]["passed"] is False
+    assert any("sql_error_persists" in f for f in fail_res["layers"]["L3"]["failures"])
+
+    # Patch worktree file -> L3 subprocess sees patched code and passes
+    (repo / "src" / "skills" / "catalog_skill.py").write_text(
+        "class _Tool:\n"
+        "    def invoke(self, _args):\n"
+        "        return '1'\n\n"
+        "catalog_tool = _Tool()\n",
+        encoding="utf-8",
+    )
+    pass_res = run_all_gates(
+        str(repo),
+        ticket=ticket,
+        temp_chroma_dir=str(tmp_path / "chroma_wt"),
+        agent_runner=None,
+        run_pytest=False,
+        ci_safe=False,
+    )
+    assert pass_res["passed"] is True
+    assert pass_res["layers"]["L3"]["passed"] is True
+
+
+def test_code_patch_refuses_noop_comment_when_no_model_and_marks_needs_human(tmp_path, monkeypatch):
+    from scripts.self_improve_agent import _apply_remediation, process_next_ticket
+
+    repo = _init_mini_repo(tmp_path / "repo")
+    orig_catalog = (repo / "src" / "skills" / "catalog_skill.py").read_text(encoding="utf-8")
+
+    ticket = ErrorTicket(
+        ticket_id="err_code_nomodel",
+        run_id="run_code_1",
+        status="OPEN",
+        category="tool_error",
+        query="SELECT * FROM missing",
+        created_at="2026-12-19T04:10:00Z",
+    )
+
+    direct = _apply_remediation(
+        worktree_dir=str(repo),
+        layer="code_patch",
+        ticket=ticket,
+        spec_card_text="",
+        temp_chroma_dir=str(tmp_path / "chroma_empty"),
+        model=None,
+        max_changed_lines=50,
+        last_failure="",
+        remediation_fn=None,
+    )
+    assert direct["applied"] is False
+    assert "no LLM model" in direct["reason"]
+    assert (repo / "src" / "skills" / "catalog_skill.py").read_text(encoding="utf-8") == orig_catalog
+
+    tickets_path = tmp_path / "tickets.jsonl"
+    _write_tickets(tickets_path, [ticket])
+
+    def raise_missing_key():
+        raise RuntimeError("OPENAI_API_KEY not configured")
+
+    monkeypatch.setattr("scripts.self_improve_agent.get_default_model", raise_missing_key)
+    monkeypatch.setattr(
+        "scripts.self_improve_agent.run_all_gates",
+        lambda *args, **kwargs: {"passed": True, "reason": "ok"},
+    )
+
+    res = process_next_ticket(
+        tickets_path=str(tickets_path),
+        repo_root=str(repo),
+        dry_run=False,
+        create_pr=False,
+    )
+    assert res["final_status"] == "NEEDS_HUMAN"
+    assert res["worktree_cleaned"] is True
+    assert "no LLM model" in res["reason"]
+    assert (repo / "src" / "skills" / "catalog_skill.py").read_text(encoding="utf-8") == orig_catalog
+
+
+def test_main_initializes_default_model_and_prompt_rule_resolves_skill_md(tmp_path, monkeypatch):
+    from scripts.self_improve_agent import _apply_remediation, main
+
+    repo = _init_mini_repo(tmp_path / "repo")
+    for skill_name in ("catalog", "retriever", "memory"):
+        skill_md = repo / "src" / "skills" / skill_name / "SKILL.md"
+        skill_md.parent.mkdir(parents=True, exist_ok=True)
+        skill_md.write_text(f"# {skill_name} skill\n", encoding="utf-8")
+
+    t_cat = ErrorTicket(ticket_id="t_cat", run_id="r_cat", category="hallucination", query="count rows")
+    res_cat = _apply_remediation(
+        worktree_dir=str(repo),
+        layer="prompt_rule",
+        ticket=t_cat,
+        spec_card_text="## Tool Summary\n- `catalog_query` [ok]\n",
+        temp_chroma_dir=str(tmp_path / "c1"),
+        model=None,
+        max_changed_lines=50,
+        last_failure="",
+        remediation_fn=None,
+    )
+    assert res_cat["target_file"] == "src/skills/catalog/SKILL.md"
+    assert "t_cat" in (repo / "src" / "skills" / "catalog" / "SKILL.md").read_text(encoding="utf-8")
+
+    t_ret = ErrorTicket(ticket_id="t_ret", run_id="r_ret", category="hallucination", query="explain sukuk")
+    res_ret = _apply_remediation(
+        worktree_dir=str(repo),
+        layer="prompt_rule",
+        ticket=t_ret,
+        spec_card_text="Targets retriever_skill sufficiency gate",
+        temp_chroma_dir=str(tmp_path / "c2"),
+        model=None,
+        max_changed_lines=50,
+        last_failure="",
+        remediation_fn=None,
+    )
+    assert res_ret["target_file"] == "src/skills/retriever/SKILL.md"
+
+    t_mem = ErrorTicket(ticket_id="t_mem", run_id="r_mem", category="hallucination", query="recall profile")
+    res_mem = _apply_remediation(
+        worktree_dir=str(repo),
+        layer="prompt_rule",
+        ticket=t_mem,
+        spec_card_text="Targets memory_skill search_memory recall",
+        temp_chroma_dir=str(tmp_path / "c3"),
+        model=None,
+        max_changed_lines=50,
+        last_failure="",
+        remediation_fn=None,
+    )
+    assert res_mem["target_file"] == "src/skills/memory/SKILL.md"
+
+    # Verify main() initializes get_default_model() when model is not provided
+    subprocess.run(["git", "checkout", "--", "."], cwd=repo, check=True)
+    tickets_path = tmp_path / "cli_tickets.jsonl"
+    _write_tickets(
+        tickets_path,
+        [ErrorTicket(ticket_id="t_cli_1", run_id="r_cli_1", status="OPEN", category="tool_error", query="SELECT 1")],
+    )
+    patch_json = json.dumps({
+        "target": "    return f'ok:{q}'",
+        "replacement": "    return f'fixed:{q}'",
+        "rationale": "Fix catalog output.",
+    })
+    init_calls = {"count": 0}
+
+    def fake_default_model():
+        init_calls["count"] += 1
+        return MockChatModel(responses=[patch_json])
+
+    monkeypatch.setattr("scripts.self_improve_agent.get_default_model", fake_default_model)
+    monkeypatch.setattr("scripts.self_improve_agent._DEFAULT_REPO_ROOT", repo)
+    monkeypatch.setattr(
+        "scripts.self_improve_agent.run_all_gates",
+        lambda *args, **kwargs: {"passed": True, "reason": "ok"},
+    )
+    rc = main(["--tickets-path", str(tickets_path)])
+    assert rc == 0
+    assert init_calls["count"] >= 1
+    saved = ErrorTicket.model_validate(json.loads(tickets_path.read_text(encoding="utf-8").strip()))
+    assert saved.status == "VERIFIED"
+
+
+def test_host_tracked_memory_remains_unmodified_on_pr_open_and_failure(tmp_path, monkeypatch):
+    from scripts.self_improve_agent import process_next_ticket
+
+    repo = _init_mini_repo(tmp_path / "repo", with_remote=True)
+    orig_decisions = (repo / "memory" / "decisions.md").read_text(encoding="utf-8")
+    orig_progress = (repo / "memory" / "progress.md").read_text(encoding="utf-8")
+    orig_index = (repo / "memory" / "ticket_index.md").read_text(encoding="utf-8")
+
+    tickets_path = repo / "logs" / "error_tickets.jsonl"
+    t1 = ErrorTicket(
+        ticket_id="err_host_clean_1",
+        run_id="run_hc_1",
+        status="OPEN",
+        category="retrieval_miss",
+        query="What is Tawarruq?",
+        created_at="2026-12-19T05:00:00Z",
+    )
+    t2 = ErrorTicket(
+        ticket_id="err_host_clean_2",
+        run_id="run_hc_2",
+        status="OPEN",
+        category="hallucination",
+        query="What is Mudharabah?",
+        created_at="2026-12-19T05:05:00Z",
+    )
+    _write_tickets(tickets_path, [t1, t2])
+
+    monkeypatch.setattr(
+        "scripts.self_improve_agent.get_default_model",
+        lambda: SafeFakeChatModel(responses=["offline"]),
+    )
+    monkeypatch.setattr(
+        "scripts.self_improve_agent.run_all_gates",
+        lambda *args, **kwargs: {"passed": True, "reason": "ok"},
+    )
+
+    res1 = process_next_ticket(
+        tickets_path=str(tickets_path),
+        repo_root=str(repo),
+        create_pr=True,
+        base_branch="dev",
+        pr_creator=lambda *args: {"method": "gh_cli", "url": "https://github.com/org/repo/pull/101"},
+    )
+    assert res1["final_status"] == "PR_OPEN"
+
+    # Host memory files must remain untouched
+    assert (repo / "memory" / "decisions.md").read_text(encoding="utf-8") == orig_decisions
+    assert (repo / "memory" / "progress.md").read_text(encoding="utf-8") == orig_progress
+    assert (repo / "memory" / "ticket_index.md").read_text(encoding="utf-8") == orig_index
+    mem_status = subprocess.run(
+        ["git", "status", "--porcelain", "--", "memory/"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert mem_status == ""
+
+    # Second ticket fails during PR creation -> host memory STILL untouched
+    res2 = process_next_ticket(
+        tickets_path=str(tickets_path),
+        repo_root=str(repo),
+        create_pr=True,
+        base_branch="dev",
+        pr_creator=lambda *args: (_ for _ in ()).throw(RuntimeError("PR API down")),
+    )
+    assert res2["final_status"] == "NEEDS_HUMAN"
+    assert (repo / "memory" / "decisions.md").read_text(encoding="utf-8") == orig_decisions
+    assert (repo / "memory" / "progress.md").read_text(encoding="utf-8") == orig_progress
+    assert (repo / "memory" / "ticket_index.md").read_text(encoding="utf-8") == orig_index
+
+
+def test_pr_creator_exception_transitions_ticket_to_needs_human_and_cleans_worktree(tmp_path, monkeypatch):
+    from scripts.self_improve_agent import process_next_ticket
+
+    repo = _init_mini_repo(tmp_path / "repo", with_remote=True)
+    tickets_path = repo / "logs" / "error_tickets.jsonl"
+    ticket = ErrorTicket(
+        ticket_id="err_pr_exc",
+        run_id="run_pr_exc",
+        status="OPEN",
+        category="retrieval_miss",
+        query="What is Istisna?",
+        created_at="2026-12-19T05:30:00Z",
+    )
+    _write_tickets(tickets_path, [ticket])
+
+    monkeypatch.setattr(
+        "scripts.self_improve_agent.get_default_model",
+        lambda: SafeFakeChatModel(responses=["offline"]),
+    )
+    monkeypatch.setattr(
+        "scripts.self_improve_agent.run_all_gates",
+        lambda *args, **kwargs: {"passed": True, "reason": "ok"},
+    )
+
+    def boom_pr(*_args):
+        raise urllib.error.URLError("GitHub 502 Bad Gateway")
+
+    res = process_next_ticket(
+        tickets_path=str(tickets_path),
+        repo_root=str(repo),
+        create_pr=True,
+        base_branch="dev",
+        pr_creator=boom_pr,
+    )
+    assert res["final_status"] == "NEEDS_HUMAN"
+    assert res["worktree_cleaned"] is True
+    assert "GitHub 502 Bad Gateway" in res["error"]
+
+    saved = ErrorTicket.model_validate(json.loads(tickets_path.read_text(encoding="utf-8").strip()))
+    assert saved.status == "NEEDS_HUMAN"
+    assert "GitHub 502 Bad Gateway" in json.dumps(saved.qa_findings)
+
+    wt_list = subprocess.run(["git", "worktree", "list"], cwd=repo, capture_output=True, text=True, check=True).stdout
+    assert len([ln for ln in wt_list.splitlines() if ln.strip()]) == 1

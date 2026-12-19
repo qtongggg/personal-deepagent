@@ -45,6 +45,7 @@ from src.utils.harness_memory import (
     upsert_ticket_index,
 )
 from src.utils.kb_sync import _load_overlay_items, sync_enrichments_to_chroma
+from src.utils.models import SafeFakeChatModel, get_default_model
 from src.utils.schemas import ChunkEnrichment, ErrorTicket, QueryHint
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,43 @@ _CODE_TARGET_MAP = {
     "hallucination": "src/utils/sanitizer.py",
     "planner_loop": "src/agent.py",
 }
+
+_SKILL_TARGET_PATTERNS = (
+    ("catalog", re.compile(r"(?:src/skills/catalog/skill\.md|\bcatalog_skill\b|\bcatalog_query\b|\bcatalog\b)", re.IGNORECASE)),
+    ("retriever", re.compile(r"(?:src/skills/retriever/skill\.md|\bretriever_skill\b|\bretriever\b)", re.IGNORECASE)),
+    ("memory", re.compile(r"(?:src/skills/memory/skill\.md|\bmemory_skill\b|\bsearch_memory\b|\badd_memory\b|\bmemory\b)", re.IGNORECASE)),
+)
+
+
+def _init_default_model() -> Optional[BaseChatModel]:
+    """Initialize the default LLM if API credentials are configured; return None offline."""
+    try:
+        candidate = get_default_model()
+    except Exception as exc:
+        logger.warning(f"Default LLM unavailable (running offline): {exc}")
+        return None
+    if isinstance(candidate, SafeFakeChatModel):
+        return None
+    return candidate
+
+
+def _resolve_prompt_rule_target(
+    worktree_dir: str,
+    ticket: ErrorTicket,
+    spec_card_text: str,
+) -> tuple[Path, str]:
+    context_text = "\n".join([
+        spec_card_text or "",
+        ticket.query or "",
+        json.dumps(ticket.qa_findings or {}, default=str),
+    ])
+    for skill_name, pattern in _SKILL_TARGET_PATTERNS:
+        if pattern.search(context_text):
+            rel_path = f"src/skills/{skill_name}/SKILL.md"
+            candidate = Path(worktree_dir) / rel_path
+            if candidate.exists():
+                return candidate, rel_path
+    return Path(worktree_dir) / "AGENT.md", "AGENT.md"
 
 
 def clone_chroma_for_worktree(src_chroma: str, dst_chroma: str) -> str:
@@ -193,7 +231,7 @@ def _write_tickets_atomic_unlocked(tickets_path: str, tickets: List[ErrorTicket]
 
 def _claim_oldest_open_ticket(
     tickets_path: str,
-    host_memory_dir: str,
+    host_memory_dir: Optional[str] = None,
 ) -> Optional[ErrorTicket]:
     if not os.path.exists(tickets_path):
         return None
@@ -213,14 +251,15 @@ def _claim_oldest_open_ticket(
         claimed.status = "IN_PROGRESS"
         tickets[target_idx] = claimed
         _write_tickets_atomic_unlocked(tickets_path, tickets)
-        upsert_ticket_index(claimed, memory_dir=host_memory_dir)
+        if host_memory_dir is not None:
+            upsert_ticket_index(claimed, memory_dir=host_memory_dir)
         return claimed
 
 
 def _update_ticket_record(
     tickets_path: str,
     ticket: ErrorTicket,
-    host_memory_dir: str,
+    host_memory_dir: Optional[str] = None,
 ) -> None:
     with _ticket_file_lock(tickets_path):
         tickets = _read_tickets_unlocked(tickets_path)
@@ -233,7 +272,36 @@ def _update_ticket_record(
         if not replaced:
             tickets.append(ticket)
         _write_tickets_atomic_unlocked(tickets_path, tickets)
-        upsert_ticket_index(ticket, memory_dir=host_memory_dir)
+        if host_memory_dir is not None:
+            upsert_ticket_index(ticket, memory_dir=host_memory_dir)
+
+
+def _mark_needs_human(
+    tickets_path: str,
+    ticket: ErrorTicket,
+    host_sync_memory_dir: Optional[str],
+    reason: str,
+    error: Optional[str] = None,
+    layer: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Transition ticket to NEEDS_HUMAN with diagnostic qa_findings and return summary payload."""
+    ticket.status = "NEEDS_HUMAN"
+    diag = error if error is not None else reason
+    ticket.qa_findings = {**(ticket.qa_findings or {}), "self_heal_error": diag}
+    _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
+    payload: Dict[str, Any] = {
+        "ticket_id": ticket.ticket_id,
+        "final_status": "NEEDS_HUMAN",
+        "reason": reason,
+        "error": diag,
+        "attempts": ticket.attempts,
+        "commit_sha": ticket.commit_sha,
+        "memory_updated": False,
+        "worktree_cleaned": True,
+    }
+    if layer is not None:
+        payload["layer"] = layer
+    return payload
 
 
 def _default_git_runner(args: List[str], cwd: str) -> subprocess.CompletedProcess:
@@ -285,6 +353,7 @@ def _build_query_hint_remediation(
         encoding="utf-8",
     )
     return {
+        "applied": True,
         "layer": "query_hint",
         "target_file": "data/query_hints.json",
         "decision_rule": f"Use query hint '{hint.hint_id}' for retrieval queries matching '{hint.pattern[:80]}'.",
@@ -327,6 +396,7 @@ def _build_chunk_enrichment_remediation(
         synced = 0
 
     return {
+        "applied": True,
         "layer": "chunk_enrichment",
         "target_file": "data/chunk_enrichments.json",
         "synced_chunks": synced,
@@ -342,7 +412,17 @@ def _apply_model_or_rule_patch(
     model: Optional[BaseChatModel],
     max_changed_lines: int,
     last_failure: str,
+    rel_target: Optional[str] = None,
 ) -> Dict[str, Any]:
+    reported_target = rel_target or target_path.name
+    if model is None and layer != "prompt_rule":
+        return {
+            "applied": False,
+            "layer": layer,
+            "target_file": reported_target,
+            "reason": "no LLM model or patch_fn available for code_patch",
+        }
+
     if not target_path.exists():
         target_path.parent.mkdir(parents=True, exist_ok=True)
         target_path.write_text("", encoding="utf-8")
@@ -351,7 +431,7 @@ def _apply_model_or_rule_patch(
 
     if model is not None:
         prompt = (
-            f"Fix {ticket.category} ticket {ticket.ticket_id} in {target_path.name} (layer={layer}).\n"
+            f"Fix {ticket.category} ticket {ticket.ticket_id} in {reported_target} (layer={layer}).\n"
             f"Query: {ticket.query}\n"
             f"Previous gate failure: {last_failure or 'none'}\n"
             f"Spec Card:\n{spec_card_text[:2000]}\n\n"
@@ -372,28 +452,17 @@ def _apply_model_or_rule_patch(
         if not ok:
             raise ValueError(f"Patch rejected by scope guard: {reason}")
         target_path.write_text(original.replace(target_block, repl_block, 1), encoding="utf-8")
-        return {"layer": layer, "target_file": target_path.name, "decision_rule": rationale}
+        return {"applied": True, "layer": layer, "target_file": reported_target, "decision_rule": rationale}
 
-    if layer == "prompt_rule":
-        rule_line = f"- [{ticket.ticket_id}] For '{ticket.query.strip()[:80]}', verify claims strictly against cited chunks."
-        if rule_line not in original:
-            suffix = "" if (not original or original.endswith("\n")) else "\n"
-            target_path.write_text(f"{original}{suffix}{rule_line}\n", encoding="utf-8")
-        return {
-            "layer": "prompt_rule",
-            "target_file": "AGENT.md",
-            "decision_rule": f"Enforce strict citation verification for '{ticket.query.strip()[:80]}'.",
-        }
-
-    # Deterministic fallback for code_patch without model: add concise regression guard comment
-    guard_comment = f"# self-heal guard [{ticket.ticket_id}]: {ticket.category}"
-    if guard_comment not in original:
+    rule_line = f"- [{ticket.ticket_id}] For '{ticket.query.strip()[:80]}', verify claims strictly against cited chunks."
+    if rule_line not in original:
         suffix = "" if (not original or original.endswith("\n")) else "\n"
-        target_path.write_text(f"{original}{suffix}{guard_comment}\n", encoding="utf-8")
+        target_path.write_text(f"{original}{suffix}{rule_line}\n", encoding="utf-8")
     return {
-        "layer": "code_patch",
-        "target_file": target_path.name,
-        "decision_rule": f"Guard {target_path.name} against {ticket.category} ({ticket.ticket_id}).",
+        "applied": True,
+        "layer": "prompt_rule",
+        "target_file": reported_target,
+        "decision_rule": f"Enforce strict citation verification for '{ticket.query.strip()[:80]}'.",
     }
 
 
@@ -423,14 +492,16 @@ def _apply_remediation(
     if layer == "chunk_enrichment":
         return _build_chunk_enrichment_remediation(worktree_dir, ticket, temp_chroma_dir)
     if layer == "prompt_rule":
+        target_path, rel_target = _resolve_prompt_rule_target(worktree_dir, ticket, spec_card_text)
         return _apply_model_or_rule_patch(
-            Path(worktree_dir) / "AGENT.md",
+            target_path,
             ticket,
             spec_card_text,
             layer,
             model,
             max_changed_lines,
             last_failure,
+            rel_target=rel_target,
         )
 
     rel_target = _CODE_TARGET_MAP.get(ticket.category, "src/utils/sanitizer.py")
@@ -442,6 +513,7 @@ def _apply_remediation(
         model,
         max_changed_lines,
         last_failure,
+        rel_target=rel_target,
     )
 
 
@@ -489,14 +561,21 @@ def process_next_ticket(
     gates_runner: Optional[Callable[..., Dict[str, Any]]] = None,
     agent_runner: Optional[Callable[[str], Any]] = None,
     remediation_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    patch_fn: Optional[Callable[..., Dict[str, Any]]] = None,
     run_pytest: bool = True,
 ) -> Dict[str, Any]:
     """Claim the oldest OPEN ErrorTicket, repair in an isolated worktree, verify L1-L4, and open a Draft PR."""
     abs_repo = os.path.abspath(repo_root or str(_DEFAULT_REPO_ROOT))
     host_memory_dir, resolved_cards_dir = _resolve_aux_dirs(abs_repo, tickets_path, memory_dir, cards_dir)
+    repo_resolved = Path(abs_repo).resolve()
+    mem_resolved = Path(host_memory_dir).resolve()
+    memory_is_outside_repo = repo_resolved not in mem_resolved.parents and mem_resolved != repo_resolved
+    host_sync_memory_dir = host_memory_dir if memory_is_outside_repo else None
+
     git_exec = git_runner or _default_git_runner
     pr_exec = pr_creator or open_draft_pr
     gate_exec = _resolve_gates_fn(gates_runner)
+    active_remediation_fn = remediation_fn or patch_fn
 
     if dry_run:
         existing = _read_tickets_unlocked(tickets_path)
@@ -517,7 +596,11 @@ def process_next_ticket(
             "memory_updated": False,
         }
 
-    ticket = _claim_oldest_open_ticket(tickets_path, host_memory_dir=host_memory_dir)
+    active_model = model
+    if active_model is None and active_remediation_fn is None:
+        active_model = _init_default_model()
+
+    ticket = _claim_oldest_open_ticket(tickets_path, host_memory_dir=host_sync_memory_dir)
     if ticket is None:
         return {"final_status": "NO_OPEN_TICKETS", "worktree_cleaned": True, "memory_updated": False}
 
@@ -545,16 +628,12 @@ def process_next_ticket(
 
         wt_proc = git_exec(["worktree", "add", worktree_dir, "-b", branch_name], abs_repo)
         if wt_proc.returncode != 0:
-            ticket.status = "NEEDS_HUMAN"
-            _update_ticket_record(tickets_path, ticket, host_memory_dir)
-            return {
-                "ticket_id": ticket.ticket_id,
-                "final_status": "NEEDS_HUMAN",
-                "reason": f"Failed to create git worktree: {wt_proc.stderr.strip()}",
-                "attempts": ticket.attempts,
-                "worktree_cleaned": True,
-                "memory_updated": False,
-            }
+            return _mark_needs_human(
+                tickets_path,
+                ticket,
+                host_sync_memory_dir,
+                reason=f"Failed to create git worktree: {wt_proc.stderr.strip()}",
+            )
         wt_created = True
 
         last_failure = ""
@@ -572,13 +651,18 @@ def process_next_ticket(
                     ticket=ticket,
                     spec_card_text=spec_card_text,
                     temp_chroma_dir=temp_chroma_base,
-                    model=model,
+                    model=active_model,
                     max_changed_lines=max_changed_lines,
                     last_failure=last_failure,
-                    remediation_fn=remediation_fn,
+                    remediation_fn=active_remediation_fn,
                 )
             except Exception as exc:
                 last_failure = f"Remediation error ({current_layer}): {exc}"
+                logger.warning(last_failure)
+                continue
+
+            if rem_info.get("applied") is False:
+                last_failure = str(rem_info.get("reason") or f"Remediation not applied ({current_layer})")
                 logger.warning(last_failure)
                 continue
 
@@ -611,7 +695,7 @@ def process_next_ticket(
             append_progress(progress_msg, memory_dir=wt_memory_dir)
             upsert_ticket_index(ticket, memory_dir=wt_memory_dir)
 
-            if os.path.abspath(host_memory_dir) != os.path.abspath(wt_memory_dir):
+            if memory_is_outside_repo:
                 append_decision(ticket.ticket_id, decision_rule, memory_dir=host_memory_dir)
                 append_progress(progress_msg, memory_dir=host_memory_dir)
 
@@ -628,7 +712,7 @@ def process_next_ticket(
             ticket.commit_sha = commit_sha or None
 
             if not create_pr:
-                _update_ticket_record(tickets_path, ticket, host_memory_dir)
+                _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
                 return {
                     "ticket_id": ticket.ticket_id,
                     "final_status": "VERIFIED",
@@ -640,21 +724,6 @@ def process_next_ticket(
                     "worktree_cleaned": True,
                 }
 
-            push_proc = git_exec(["push", "-u", "origin", branch_name], worktree_dir)
-            if push_proc.returncode != 0:
-                ticket.status = "NEEDS_HUMAN"
-                _update_ticket_record(tickets_path, ticket, host_memory_dir)
-                return {
-                    "ticket_id": ticket.ticket_id,
-                    "final_status": "NEEDS_HUMAN",
-                    "reason": f"git push failed: {push_proc.stderr.strip()}",
-                    "attempts": ticket.attempts,
-                    "commit_sha": ticket.commit_sha,
-                    "memory_updated": True,
-                    "worktree_cleaned": True,
-                }
-
-            keep_branch = True
             pr_title = f"[Self-Heal Draft] {ticket.ticket_id}: {ticket.category}"
             pr_body = (
                 f"## Autonomous Self-Improving Debugger Draft PR\n\n"
@@ -667,24 +736,50 @@ def process_next_ticket(
                 f"- **Verification:** Tier-3 L1-L4 gates passed\n\n"
                 "_Draft PR opened automatically; human review required before merge._"
             )
-            pr_res = pr_exec(branch_name, base_branch, pr_title, pr_body, worktree_dir)
-            pr_url = pr_res.get("url")
-            if not pr_url:
-                ticket.status = "NEEDS_HUMAN"
-                _update_ticket_record(tickets_path, ticket, host_memory_dir)
-                return {
-                    "ticket_id": ticket.ticket_id,
-                    "final_status": "NEEDS_HUMAN",
-                    "reason": pr_res.get("error", "Draft PR creation failed"),
-                    "attempts": ticket.attempts,
-                    "commit_sha": ticket.commit_sha,
-                    "memory_updated": True,
-                    "worktree_cleaned": True,
-                }
 
+            try:
+                push_proc = git_exec(["push", "-u", "origin", branch_name], worktree_dir)
+                if push_proc.returncode != 0:
+                    err_msg = f"git push failed: {(push_proc.stderr or '').strip()}"
+                    return _mark_needs_human(
+                        tickets_path,
+                        ticket,
+                        host_sync_memory_dir,
+                        reason=err_msg,
+                        error=err_msg,
+                    )
+
+                pr_res = pr_exec(branch_name, base_branch, pr_title, pr_body, worktree_dir)
+            except Exception as exc:
+                err_msg = f"Push/Draft PR error: {exc}"
+                logger.exception(err_msg)
+                return _mark_needs_human(
+                    tickets_path,
+                    ticket,
+                    host_sync_memory_dir,
+                    reason=err_msg,
+                    error=str(exc),
+                )
+
+            pr_url = pr_res.get("url") if isinstance(pr_res, dict) else None
+            if not pr_url:
+                err_msg = (
+                    pr_res.get("error", "Draft PR creation failed")
+                    if isinstance(pr_res, dict)
+                    else "Draft PR creation failed"
+                )
+                return _mark_needs_human(
+                    tickets_path,
+                    ticket,
+                    host_sync_memory_dir,
+                    reason=err_msg,
+                    error=err_msg,
+                )
+
+            keep_branch = True
             ticket.pr_url = pr_url
             ticket.status = "PR_OPEN"
-            _update_ticket_record(tickets_path, ticket, host_memory_dir)
+            _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
             return {
                 "ticket_id": ticket.ticket_id,
                 "final_status": "PR_OPEN",
@@ -696,21 +791,28 @@ def process_next_ticket(
                 "worktree_cleaned": True,
             }
 
-        ticket.status = "NEEDS_HUMAN"
-        _update_ticket_record(tickets_path, ticket, host_memory_dir)
-        append_progress(
-            f"Ticket {ticket.ticket_id} ({ticket.category}) escalated to NEEDS_HUMAN after {ticket.attempts} attempt(s): {last_failure[:160]}",
-            memory_dir=host_memory_dir,
+        if memory_is_outside_repo:
+            append_progress(
+                f"Ticket {ticket.ticket_id} ({ticket.category}) escalated to NEEDS_HUMAN after {ticket.attempts} attempt(s): {last_failure[:160]}",
+                memory_dir=host_memory_dir,
+            )
+        return _mark_needs_human(
+            tickets_path,
+            ticket,
+            host_sync_memory_dir,
+            reason=last_failure,
+            layer=current_layer,
         )
-        return {
-            "ticket_id": ticket.ticket_id,
-            "final_status": "NEEDS_HUMAN",
-            "layer": current_layer,
-            "attempts": ticket.attempts,
-            "reason": last_failure,
-            "memory_updated": False,
-            "worktree_cleaned": True,
-        }
+    except Exception as exc:
+        logger.exception(f"Unexpected self-improve failure for {ticket.ticket_id}: {exc}")
+        return _mark_needs_human(
+            tickets_path,
+            ticket,
+            host_sync_memory_dir,
+            reason=f"Unexpected self-improve error: {exc}",
+            error=str(exc),
+            layer=current_layer,
+        )
     finally:
         if wt_created:
             git_exec(["worktree", "remove", "--force", worktree_dir], abs_repo)
@@ -734,6 +836,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
+    default_model = None if args.dry_run else _init_default_model()
     result = process_next_ticket(
         tickets_path=args.tickets_path,
         dry_run=args.dry_run,
@@ -744,6 +847,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         base_branch=args.base_branch,
         max_attempts=args.max_attempts,
         max_changed_lines=args.max_lines,
+        model=default_model,
     )
     print(json.dumps(result, indent=2, default=str))
     return 0

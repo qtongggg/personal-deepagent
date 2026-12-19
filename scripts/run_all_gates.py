@@ -13,6 +13,7 @@ import ast
 import glob
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -203,6 +204,94 @@ def _run_l2_checks(
     return {"passed": True, "failures": [], "tests": existing}
 
 
+def _run_verify_ticket_subprocess(
+    repo_dir: str,
+    ticket: ErrorTicket,
+    chroma_dir: str,
+) -> Dict[str, Any]:
+    """Execute verify_ticket inside repo_dir via subprocess so patched worktree code/prompts run."""
+    host_root = str(Path(__file__).resolve().parent.parent)
+    has_worktree_qa = os.path.isfile(os.path.join(repo_dir, "scripts", "qa_agent.py"))
+
+    env = os.environ.copy()
+    env["PYTHONPATH"] = repo_dir if has_worktree_qa else os.pathsep.join([repo_dir, host_root])
+    env["CHROMA_PERSIST_DIRECTORY"] = chroma_dir
+    env["CHROMA_PERSIST_DIR"] = chroma_dir
+    env["QUERY_HINTS_PATH"] = os.path.join(repo_dir, "data", "query_hints.json")
+    env["CHUNK_ENRICHMENTS_PATH"] = os.path.join(repo_dir, "data", "chunk_enrichments.json")
+
+    fd, out_json = tempfile.mkstemp(prefix="l3_verify_", suffix=".json")
+    os.close(fd)
+
+    script = (
+        "import importlib, json, os, sys\n"
+        "repo_dir, ticket_json, chroma_dir, rubric_path, catalog_path, out_json, host_root, has_wt_qa = sys.argv[1:9]\n"
+        "if has_wt_qa != '1' and os.path.isdir(os.path.join(repo_dir, 'src')):\n"
+        "    import src\n"
+        "    for sub in ('', 'skills', 'utils'):\n"
+        "        pkg_name = 'src' if not sub else f'src.{sub}'\n"
+        "        wt_pkg = os.path.join(repo_dir, 'src', sub) if sub else os.path.join(repo_dir, 'src')\n"
+        "        host_pkg = os.path.join(host_root, 'src', sub) if sub else os.path.join(host_root, 'src')\n"
+        "        if os.path.isdir(wt_pkg):\n"
+        "            pkg = importlib.import_module(pkg_name)\n"
+        "            paths = [p for p in (wt_pkg, host_pkg) if os.path.isdir(p)]\n"
+        "            for existing in list(getattr(pkg, '__path__', [])):\n"
+        "                if existing not in paths:\n"
+        "                    paths.append(existing)\n"
+        "            pkg.__path__ = paths\n"
+        "from scripts.qa_agent import verify_ticket\n"
+        "from src.utils.schemas import ErrorTicket\n"
+        "ticket = ErrorTicket.model_validate_json(ticket_json)\n"
+        "res = verify_ticket(\n"
+        "    ticket,\n"
+        "    strict=True,\n"
+        "    chroma_dir=chroma_dir,\n"
+        "    rubric_path=rubric_path,\n"
+        "    catalog_path=catalog_path,\n"
+        ")\n"
+        "with open(out_json, 'w', encoding='utf-8') as f:\n"
+        "    json.dump(res, f, default=str)\n"
+    )
+
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script,
+                repo_dir,
+                ticket.model_dump_json(),
+                chroma_dir,
+                os.path.join(repo_dir, "data", "qa_rubric.json"),
+                os.path.join(repo_dir, "data", "catalog.csv"),
+                out_json,
+                host_root,
+                "1" if has_worktree_qa else "0",
+            ],
+            cwd=repo_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        if os.path.isfile(out_json) and os.path.getsize(out_json) > 0:
+            with open(out_json, "r", encoding="utf-8") as f:
+                return json.load(f)
+        tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-1000:]
+        return {
+            "passed": False,
+            "failures": [f"subprocess verify_ticket failed (rc={proc.returncode}): {tail}"],
+        }
+    except Exception as exc:
+        return {
+            "passed": False,
+            "failures": [f"subprocess verify_ticket exception: {exc}"],
+        }
+    finally:
+        if os.path.exists(out_json):
+            os.remove(out_json)
+
+
 def _run_l3_checks(
     repo_dir: str,
     ticket: Optional[ErrorTicket],
@@ -230,14 +319,21 @@ def _run_l3_checks(
 
         verify_result: Optional[Dict[str, Any]] = None
         if ticket is not None:
-            verify_result = verify_ticket(
-                ticket,
-                strict=True,
-                chroma_dir=chroma_to_use,
-                rubric_path=os.path.join(repo_dir, "data", "qa_rubric.json"),
-                catalog_path=os.path.join(repo_dir, "data", "catalog.csv"),
-                agent_runner=agent_runner,
-            )
+            if agent_runner is None and Path(repo_dir).resolve() != Path.cwd().resolve():
+                verify_result = _run_verify_ticket_subprocess(
+                    repo_dir=repo_dir,
+                    ticket=ticket,
+                    chroma_dir=chroma_to_use,
+                )
+            else:
+                verify_result = verify_ticket(
+                    ticket,
+                    strict=True,
+                    chroma_dir=chroma_to_use,
+                    rubric_path=os.path.join(repo_dir, "data", "qa_rubric.json"),
+                    catalog_path=os.path.join(repo_dir, "data", "catalog.csv"),
+                    agent_runner=agent_runner,
+                )
             if not verify_result.get("passed", False):
                 for item in verify_result.get("failures", []):
                     failures.append(f"L3 verify_ticket: {item}")
