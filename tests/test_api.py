@@ -231,3 +231,117 @@ def test_warmup_agent_cache_helper(monkeypatch):
     api_mod._warmup_agent_cache()  # Must swallow exceptions cleanly without crashing startup
 
 
+def test_harness_status_and_qa_run_endpoints(monkeypatch, tmp_path):
+    import json
+    from src.utils.harness_memory import append_decision
+    from src.utils.schemas import ErrorTicket
+
+    tickets_path = tmp_path / "error_tickets.jsonl"
+    hints_path = tmp_path / "query_hints.json"
+    enrichments_path = tmp_path / "chunk_enrichments.json"
+    memory_dir = tmp_path / "memory"
+
+    monkeypatch.setenv("ERROR_TICKETS_PATH", str(tickets_path))
+    monkeypatch.setenv("QUERY_HINTS_PATH", str(hints_path))
+    monkeypatch.setenv("CHUNK_ENRICHMENTS_PATH", str(enrichments_path))
+    monkeypatch.setenv("HARNESS_MEMORY_DIR", str(memory_dir))
+
+    from src.api import app
+    client = TestClient(app)
+
+    # Empty state returns all zero counts
+    empty_res = client.get("/api/harness/status")
+    assert empty_res.status_code == 200
+    empty_body = empty_res.json()
+    assert empty_body["open_tickets"] == 0
+    assert empty_body["pr_open_tickets"] == 0
+    assert empty_body["needs_human_tickets"] == 0
+    assert empty_body["query_hints_count"] == 0
+    assert empty_body["chunk_enrichments_count"] == 0
+    assert empty_body["decisions_count"] == 0
+
+    # Seed tickets, overlays, and decisions
+    tickets = [
+        ErrorTicket(ticket_id="err_1", run_id="r1", status="OPEN", category="retrieval_miss", query="q1"),
+        ErrorTicket(ticket_id="err_2", run_id="r2", status="PR_OPEN", category="bad_chunk", query="q2", pr_url="https://example.com/pr/1"),
+        ErrorTicket(ticket_id="err_3", run_id="r3", status="NEEDS_HUMAN", category="hallucination", query="q3"),
+        ErrorTicket(ticket_id="err_4", run_id="r4", status="VERIFIED_MERGED", category="citation_error", query="q4"),
+    ]
+    tickets_path.write_text("\n".join(json.dumps(t.model_dump()) for t in tickets) + "\n", encoding="utf-8")
+
+    hints_path.write_text(
+        json.dumps([
+            {"hint_id": "h1", "pattern": "toolformer", "rewritten_query": "Toolformer section 3 APIs"},
+            {"hint_id": "h2", "pattern": "react", "rewritten_query": "ReAct reasoning acting"},
+        ]),
+        encoding="utf-8",
+    )
+    enrichments_path.write_text(
+        json.dumps([
+            {"chunk_id": "c_01", "context_prefix": "Section 3", "expand_neighbors": True},
+        ]),
+        encoding="utf-8",
+    )
+    append_decision("err_1", "Always inspect Section 3 when Toolformer APIs are queried.", memory_dir=str(memory_dir))
+    append_decision("err_2", "Expand neighbors for fragmented table chunks.", memory_dir=str(memory_dir))
+
+    res = client.get("/api/harness/status")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["open_tickets"] == 1
+    assert body["pr_open_tickets"] == 1
+    assert body["needs_human_tickets"] == 1
+    assert body["query_hints_count"] == 2
+    assert body["chunk_enrichments_count"] == 1
+    assert body["decisions_count"] == 2
+    assert isinstance(body.get("recent_tickets"), list)
+    assert len(body["recent_tickets"]) == 4
+
+    # POST /api/qa/run with empty body and explicit decision_eval payload
+    import scripts.qa_agent as qa_mod
+    calls = []
+
+    def fake_audit(**kwargs):
+        calls.append(kwargs)
+        return {
+            "audited_runs": 3,
+            "tickets_created": 1,
+            "deduped_skipped": 0,
+            "corrupt_lines_skipped": 0,
+            "ticket_ids": ["err_99"],
+            "spec_cards": [],
+        }
+
+    monkeypatch.setattr(qa_mod, "audit_pending_traces", fake_audit)
+
+    qa_empty = client.post("/api/qa/run")
+    assert qa_empty.status_code == 200
+    assert qa_empty.json()["audited_runs"] == 3
+    assert qa_empty.json()["tickets_created"] == 1
+    assert calls[-1]["decision_eval"] is False
+
+    qa_eval = client.post("/api/qa/run", json={"decision_eval": True})
+    assert qa_eval.status_code == 200
+    assert calls[-1]["decision_eval"] is True
+
+
+def test_viewer_contains_harness_health_badges(client):
+    res = client.get("/")
+    assert res.status_code == 200
+    html = res.text
+    for expected in (
+        "harness-open-tickets",
+        "harness-pr-open-tickets",
+        "harness-needs-human-tickets",
+        "harness-query-hints",
+        "harness-chunk-enrichments",
+        "harness-decisions",
+        "runQaAudit",
+        "Run QA Audit",
+        "tracker-stat-time",
+        "tracker-stat-tokens",
+    ):
+        assert expected in html
+
+
+

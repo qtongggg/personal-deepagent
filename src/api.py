@@ -3,12 +3,13 @@ from contextlib import asynccontextmanager
 import json
 import logging
 import os
+from pathlib import Path
 import queue
 import threading
 import time
 from typing import Any, Dict, List, Optional
 import urllib.error
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -22,6 +23,7 @@ from src.utils.schemas import AgentResponse
 logger = logging.getLogger(__name__)
 
 TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), "templates", "viewer.html")
+_DEFAULT_ERROR_TICKETS_PATH = Path(__file__).resolve().parent.parent / "logs" / "error_tickets.jsonl"
 
 
 def _warmup_agent_cache() -> None:
@@ -205,6 +207,88 @@ def run_normal_query_endpoint(req: QueryRequest) -> AgentResponse:
         enable_self_healing=req.enable_self_healing,
         trace_source="api_query",
     )
+
+
+def _load_error_tickets(tickets_path: Path) -> List[Any]:
+    """Read ErrorTicket entries from a JSONL file, ignoring missing or corrupt lines."""
+    from src.utils.schemas import ErrorTicket
+
+    if not tickets_path.exists():
+        return []
+    tickets: List[ErrorTicket] = []
+    with tickets_path.open("r", encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                tickets.append(ErrorTicket.model_validate(json.loads(line)))
+            except Exception as exc:
+                logger.debug(f"Skipping corrupt error ticket line in {tickets_path}: {exc}")
+    return tickets
+
+
+@app.get("/api/harness/status")
+def harness_status_endpoint() -> Dict[str, Any]:
+    """Return current Harness Engineering ticket, KB overlay, and decision memory counts."""
+    from src.utils.harness_memory import load_decisions
+    from src.utils.kb_sync import (
+        _DEFAULT_ENRICHMENTS_PATH,
+        _DEFAULT_HINTS_PATH,
+        _load_overlay_items,
+        _resolve_overlay_path,
+    )
+    from src.utils.schemas import ChunkEnrichment, QueryHint
+
+    tickets_path = _resolve_overlay_path(None, "ERROR_TICKETS_PATH", _DEFAULT_ERROR_TICKETS_PATH)
+    tickets = _load_error_tickets(tickets_path)
+
+    open_tickets = sum(1 for t in tickets if t.status.strip().upper() in {"OPEN", "REOPENED"})
+    pr_open_tickets = sum(1 for t in tickets if t.status.strip().upper() == "PR_OPEN")
+    needs_human_tickets = sum(1 for t in tickets if t.status.strip().upper() == "NEEDS_HUMAN")
+
+    hints_path = _resolve_overlay_path(None, "QUERY_HINTS_PATH", _DEFAULT_HINTS_PATH)
+    enrichments_path = _resolve_overlay_path(None, "CHUNK_ENRICHMENTS_PATH", _DEFAULT_ENRICHMENTS_PATH)
+    query_hints = _load_overlay_items(hints_path, QueryHint)
+    chunk_enrichments = _load_overlay_items(enrichments_path, ChunkEnrichment)
+
+    memory_dir = os.environ.get("HARNESS_MEMORY_DIR", "").strip() or None
+    decisions_text = load_decisions(memory_dir=memory_dir)
+    decisions_count = len([ln for ln in decisions_text.splitlines() if ln.strip()])
+
+    return {
+        "open_tickets": open_tickets,
+        "pr_open_tickets": pr_open_tickets,
+        "needs_human_tickets": needs_human_tickets,
+        "query_hints_count": len(query_hints),
+        "chunk_enrichments_count": len(chunk_enrichments),
+        "decisions_count": decisions_count,
+        "recent_tickets": [t.model_dump() for t in reversed(tickets[-10:])],
+    }
+
+
+class QaRunRequest(BaseModel):
+    decision_eval: bool = False
+    include_probes: bool = False
+
+
+@app.post("/api/qa/run")
+def run_qa_audit_endpoint(req: Optional[QaRunRequest] = Body(default=None)) -> Dict[str, Any]:
+    """Run QA audit on pending traces and return audit summary counts."""
+    from scripts.qa_agent import audit_pending_traces
+
+    payload = req or QaRunRequest()
+    kwargs: Dict[str, Any] = {"decision_eval": payload.decision_eval}
+    if payload.include_probes:
+        kwargs["include_probes"] = True
+    tickets_override = os.environ.get("ERROR_TICKETS_PATH", "").strip()
+    if tickets_override:
+        kwargs["tickets_path"] = tickets_override
+    memory_override = os.environ.get("HARNESS_MEMORY_DIR", "").strip()
+    if memory_override:
+        kwargs["memory_dir"] = memory_override
+
+    return audit_pending_traces(**kwargs)
 
 
 @app.get("/", response_class=HTMLResponse)

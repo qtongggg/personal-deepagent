@@ -478,6 +478,41 @@
       </div>
     </div>
 
+    <!-- Harness Health Bar -->
+    <div id="tracker-harness-bar" class="bg-zinc-900/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[11px] font-semibold text-zinc-300 uppercase tracking-wider mr-1">Harness Health</span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Open Tickets: <strong id="harness-open-tickets" class="text-amber-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Draft PRs Open: <strong id="harness-pr-open-tickets" class="text-blue-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Needs Human: <strong id="harness-needs-human-tickets" class="text-red-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Query Hints: <strong id="harness-query-hints" class="text-emerald-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Chunk Enrichments: <strong id="harness-chunk-enrichments" class="text-purple-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Decisions: <strong id="harness-decisions" class="text-cyan-300">0</strong>
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="harness-qa-status" class="text-[11px] font-mono text-zinc-500"></span>
+        <button
+          id="harness-run-qa-btn"
+          onclick="runQaAudit()"
+          class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1 rounded-lg text-xs transition flex items-center gap-1.5 whitespace-nowrap"
+        >
+          <span id="harness-qa-btn-text">Run QA Audit</span>
+        </button>
+      </div>
+    </div>
+
     <!-- Stage Breakdown + Response Preview -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
       <div class="bg-zinc-900/40 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
@@ -1390,10 +1425,60 @@
       `;
     }
 
+    async function loadHarnessStatus() {
+      try {
+        const res = await fetch("/api/harness/status");
+        if (!res.ok) return;
+        const data = await res.json();
+        document.getElementById("harness-open-tickets").innerText = Number(data.open_tickets || 0).toLocaleString();
+        document.getElementById("harness-pr-open-tickets").innerText = Number(data.pr_open_tickets || 0).toLocaleString();
+        document.getElementById("harness-needs-human-tickets").innerText = Number(data.needs_human_tickets || 0).toLocaleString();
+        document.getElementById("harness-query-hints").innerText = Number(data.query_hints_count || 0).toLocaleString();
+        document.getElementById("harness-chunk-enrichments").innerText = Number(data.chunk_enrichments_count || 0).toLocaleString();
+        document.getElementById("harness-decisions").innerText = Number(data.decisions_count || 0).toLocaleString();
+      } catch (e) {
+        console.error("Failed to load harness status:", e);
+      }
+    }
+
+    async function runQaAudit() {
+      const btn = document.getElementById("harness-run-qa-btn");
+      const btnText = document.getElementById("harness-qa-btn-text");
+      const statusEl = document.getElementById("harness-qa-status");
+
+      btn.disabled = true;
+      btnText.innerText = "Auditing...";
+      statusEl.innerText = "Running QA audit...";
+
+      try {
+        const res = await fetch("/api/qa/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision_eval: false }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "QA audit failed");
+
+        const audited = Number(data.audited_runs || 0);
+        const created = Number(data.tickets_created || 0);
+        statusEl.innerText = `Audited ${audited} run(s), ${created} ticket(s)`;
+        await loadTrackerTelemetry();
+      } catch (err) {
+        statusEl.innerText = `QA error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        btnText.innerText = "Run QA Audit";
+      }
+    }
+
     async function loadTrackerTelemetry() {
+      const harnessPromise = loadHarnessStatus();
       try {
         const res = await fetch("/api/telemetry?limit=15");
-        if (!res.ok) return;
+        if (!res.ok) {
+          await harnessPromise;
+          return;
+        }
         const data = await res.json();
         const totals = data.totals || {};
         TRACKER_RECENT_RUNS = Array.isArray(data.recent_runs) ? data.recent_runs : [];
@@ -1429,6 +1514,8 @@
         renderTrackerSelectedRun(TRACKER_RECENT_RUNS[0]);
       } catch (e) {
         console.error("Failed to load tracker telemetry:", e);
+      } finally {
+        await harnessPromise;
       }
     }
 
