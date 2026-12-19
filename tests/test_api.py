@@ -72,6 +72,9 @@ def test_root_viewer_html_endpoint(client):
     assert "naive-claim-audit-container" in response.text
     assert "deepagent-claim-audit-container" in response.text
     assert "deepagent-stat-faithfulness" in response.text
+    assert "renderSelfHealingDiffHtml" in response.text
+    assert "view-tracker" in response.text
+    assert "runTrackedQuery" in response.text
 
 
 def test_ingest_endpoint_validation(client):
@@ -170,5 +173,61 @@ def test_arena_stream_endpoint(client):
     complete_events = [e for e in events if e.get("event") == "complete"]
     assert len(complete_events) == 1
     assert complete_events[0]["data"]["deepagent"]["status"] == "SUCCESS"
+
+
+def test_normal_query_and_telemetry_endpoints(client, monkeypatch):
+    from src.utils.schemas import AgentResponse, QueryTrackingSummary, StageTiming
+    import src.agent as agent_mod
+
+    bad = client.post("/api/query", json={"query": "   "})
+    assert bad.status_code == 400
+
+    def fake_turn(query, user_id="default_user", enable_self_healing=True, trace_source="api_query"):
+        return AgentResponse(
+            result="ReAct combines reasoning and acting.",
+            trace_id="run_mock_123",
+            faithfulness_score=0.95,
+            verified_by_decision_engine=True,
+            tracking=QueryTrackingSummary(
+                run_id="run_mock_123",
+                total_latency_ms=1234.5,
+                prompt_tokens=400,
+                completion_tokens=80,
+                total_tokens=480,
+                stage_timings=[
+                    StageTiming(stage="agent_setup", elapsed_ms=1.2),
+                    StageTiming(stage="agent_execution", elapsed_ms=1100.0),
+                ],
+            ),
+        )
+
+    monkeypatch.setattr(agent_mod, "run_agent_turn", fake_turn)
+    res = client.post("/api/query", json={"query": "What is ReAct?"})
+    assert res.status_code == 200
+    payload = res.json()
+    assert payload["tracking"]["total_latency_ms"] == 1234.5
+    assert payload["tracking"]["total_tokens"] == 480
+
+    tel = client.get("/api/telemetry")
+    assert tel.status_code == 200
+    tel_data = tel.json()
+    assert "totals" in tel_data
+    assert "recent_runs" in tel_data
+
+
+def test_warmup_agent_cache_helper(monkeypatch):
+    import src.api as api_mod
+    import src.agent as agent_mod
+
+    called = []
+    monkeypatch.setattr(agent_mod, "create_deep_research_agent", lambda: called.append(True))
+    api_mod._warmup_agent_cache()
+    assert called == [True]
+
+    def boom():
+        raise RuntimeError("warmup error")
+
+    monkeypatch.setattr(agent_mod, "create_deep_research_agent", boom)
+    api_mod._warmup_agent_cache()  # Must swallow exceptions cleanly without crashing startup
 
 

@@ -1,9 +1,11 @@
 import os
+import threading
 from typing import Optional, Dict
 import chromadb
 from src.config import get_settings
 
 _CHROMA_CLIENTS: Dict[str, chromadb.ClientAPI] = {}
+_CHROMA_LOCK = threading.Lock()
 
 
 def get_chroma_client(persist_dir: Optional[str] = None) -> chromadb.ClientAPI:
@@ -13,8 +15,9 @@ def get_chroma_client(persist_dir: Optional[str] = None) -> chromadb.ClientAPI:
     if not os.path.isabs(target_dir):
         target_dir = os.path.abspath(target_dir)
     os.makedirs(target_dir, exist_ok=True)
-    
+
     global _CHROMA_CLIENTS
-    if target_dir not in _CHROMA_CLIENTS:
-        _CHROMA_CLIENTS[target_dir] = chromadb.PersistentClient(path=target_dir)
-    return _CHROMA_CLIENTS[target_dir]
+    with _CHROMA_LOCK:
+        if target_dir not in _CHROMA_CLIENTS:
+            _CHROMA_CLIENTS[target_dir] = chromadb.PersistentClient(path=target_dir)
+        return _CHROMA_CLIENTS[target_dir]

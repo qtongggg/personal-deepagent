@@ -1,9 +1,30 @@
 import json
 import os
+import re
 from typing import Any, Dict, List, Optional
 import duckdb
 from langchain_core.tools import tool
 from src.config import get_settings
+
+_CATALOG_COLUMNS = (
+    "document_name",
+    "title",
+    "author",
+    "year",
+    "publisher",
+    "document_type",
+    "source_url",
+)
+
+_COLUMN_ALIASES = {
+    "authors": "author",
+    "doc_name": "document_name",
+    "doc_id": "document_name",
+    "document_id": "document_name",
+    "url": "source_url",
+    "link": "source_url",
+    "type": "document_type",
+}
 
 
 def _get_connection() -> duckdb.DuckDBPyConnection:
@@ -54,6 +75,33 @@ def get_catalog_stats(filter_dict: Optional[Dict[str, Any]] = None) -> Dict[str,
     return {"total_matching": int(total), "filters": filter_dict or {}}
 
 
+def _auto_heal_sql(sql_query: str, error_msg: str) -> Optional[str]:
+    """Deterministically repair common DuckDB catalog SQL mistakes (wrong table or column alias)."""
+    healed = sql_query.strip()
+    changed = False
+
+    # Fix common wrong table names (papers, documents, docs, articles -> catalog)
+    healed_tbl = re.sub(
+        r"\b(FROM|JOIN)\s+(papers|documents|docs|articles|catalog_csv)\b",
+        r"\1 catalog",
+        healed,
+        flags=re.IGNORECASE,
+    )
+    if healed_tbl != healed:
+        healed = healed_tbl
+        changed = True
+
+    # Fix common column alias mistakes
+    for alias, canonical in _COLUMN_ALIASES.items():
+        if re.search(rf"\b{alias}\b", healed, flags=re.IGNORECASE):
+            healed_col = re.sub(rf"\b{alias}\b", canonical, healed, flags=re.IGNORECASE)
+            if healed_col != healed:
+                healed = healed_col
+                changed = True
+
+    return healed if changed and healed != sql_query else None
+
+
 @tool("catalog_query")
 def catalog_tool(query: str) -> str:
     """Execute a SQL query against the master catalog dataset (view name: 'catalog').
@@ -76,4 +124,18 @@ def catalog_tool(query: str) -> str:
             return "No matching records found in catalog."
         return json.dumps(results, indent=2, default=str)
     except Exception as e:
-        return f"Error executing catalog query: {e}"
+        healed_sql = _auto_heal_sql(query, str(e))
+        if healed_sql:
+            try:
+                results = query_catalog_sql(healed_sql)
+                if not results:
+                    return f"No matching records found in catalog (auto-healed SQL: {healed_sql})."
+                return json.dumps(results, indent=2, default=str)
+            except Exception:
+                pass
+        schema_hint = ", ".join(_CATALOG_COLUMNS)
+        return (
+            f"Error executing catalog query: {e}\n"
+            f"SELF-HEALING HINT: View name is 'catalog'. Available columns: [{schema_hint}]. "
+            "Retry with a valid SELECT statement."
+        )

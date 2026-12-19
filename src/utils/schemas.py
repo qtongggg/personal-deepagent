@@ -14,6 +14,37 @@ class ReferenceItem(BaseModel):
     chunk_id: Optional[str] = Field(None, description="Unique chunk identifier")
 
 
+class StageEvent(BaseModel):
+    fn: str
+    detail: str = ""
+    elapsed_ms: Optional[float] = None
+    status: str = "ok"
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    total_tokens: Optional[int] = None
+
+
+class StageTiming(BaseModel):
+    stage: str
+    elapsed_ms: float
+    detail: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    events: List[StageEvent] = Field(default_factory=list)
+
+
+class QueryTrackingSummary(BaseModel):
+    run_id: str
+    total_latency_ms: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    healing_prompt_tokens: int = 0
+    healing_completion_tokens: int = 0
+    stage_timings: List[StageTiming] = Field(default_factory=list)
+
+
 class AgentResponse(BaseModel):
     result: str = Field(..., description="Sanitized scholarly markdown response")
     references: List[ReferenceItem] = Field(default_factory=list, description="Structured citation references")
@@ -21,3 +52,40 @@ class AgentResponse(BaseModel):
     self_healing_applied: bool = Field(default=False, description="Whether self-healing reflection was triggered")
     faithfulness_score: Optional[float] = Field(default=None, description="Real-time decision faithfulness score")
     verified_by_decision_engine: bool = Field(default=False, description="Whether real-time decision verification passed")
+    answer_relevance_score: Optional[float] = Field(default=None, description="Real-time answer relevance score")
+    healing_strategy: Optional[str] = Field(default=None, description="Healing strategy applied if any")
+    trace_id: Optional[str] = Field(default=None, description="Structured TaskTraceLog run identifier")
+    tracking: Optional[QueryTrackingSummary] = Field(default=None, description="Start-to-end latency and token usage summary")
+
+
+class ToolCallTrace(BaseModel):
+    tool: str
+    args: Dict[str, Any] = Field(default_factory=dict)
+    latency_ms: float = 0.0
+    status: str = "ok"
+    error: Optional[str] = None
+
+
+class TaskTraceLog(BaseModel):
+    run_id: str
+    timestamp: str
+    source: str = "agent_turn"
+    query: str
+    skills_loaded: List[str] = Field(default_factory=list)
+    tool_calls: List[ToolCallTrace] = Field(default_factory=list)
+    retrieved_chunk_ids: List[str] = Field(default_factory=list)
+    decision_engine: Optional[str] = None
+    decision_elapsed_ms: Optional[float] = None
+    faithfulness_score: Optional[float] = None
+    answer_relevance_score: Optional[float] = None
+    self_healing_applied: bool = False
+    healing_strategy: Optional[str] = None
+    citation_verified: bool = True
+    loop_detected: bool = False
+    total_latency_ms: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    stage_timings: List[StageTiming] = Field(default_factory=list)
+    status: str = "pass"
+    failure_category: Optional[str] = None

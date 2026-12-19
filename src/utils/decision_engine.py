@@ -11,22 +11,71 @@ Supports:
 import json
 import logging
 import os
+import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 import urllib.request
 
 logger = logging.getLogger(__name__)
 
 # Global singleton Laya router to avoid reloading weights across turns
 _LAYA_ROUTER = None
-_LAYA_LOAD_FAILED = False
+_LAYA_FAILED_AT: Optional[float] = None
+_LAYA_COOLDOWN_SECONDS: float = 60.0
+_TELEMETRY_LOCK = threading.Lock()
+_TELEMETRY: Dict[str, Dict[str, Any]] = {
+    "laya_local": {"calls": 0, "successes": 0, "failures": 0, "total_elapsed_ms": 0.0},
+    "jev_cloud": {"calls": 0, "successes": 0, "failures": 0, "total_elapsed_ms": 0.0},
+    "fallbacks": {"laya_to_jev": 0, "unavailable": 0},
+}
+
+
+def reset_decision_telemetry() -> None:
+    """Reset in-memory System-1 decision engine telemetry counters."""
+    with _TELEMETRY_LOCK:
+        for eng in ("laya_local", "jev_cloud"):
+            _TELEMETRY[eng] = {"calls": 0, "successes": 0, "failures": 0, "total_elapsed_ms": 0.0}
+        _TELEMETRY["fallbacks"] = {"laya_to_jev": 0, "unavailable": 0}
+
+
+def get_decision_telemetry() -> Dict[str, Any]:
+    """Return a snapshot of System-1 decision engine call counts, fallbacks, and average latencies."""
+    with _TELEMETRY_LOCK:
+        snapshot: Dict[str, Any] = {}
+        for eng in ("laya_local", "jev_cloud"):
+            stats = dict(_TELEMETRY[eng])
+            succ = stats["successes"]
+            stats["avg_elapsed_ms"] = round(stats["total_elapsed_ms"] / succ, 2) if succ > 0 else 0.0
+            snapshot[eng] = stats
+        snapshot["fallbacks"] = dict(_TELEMETRY["fallbacks"])
+        return snapshot
+
+
+def _record_engine_telemetry(engine: str, success: bool, elapsed_ms: float = 0.0) -> None:
+    with _TELEMETRY_LOCK:
+        if engine not in _TELEMETRY:
+            return
+        _TELEMETRY[engine]["calls"] += 1
+        if success:
+            _TELEMETRY[engine]["successes"] += 1
+            _TELEMETRY[engine]["total_elapsed_ms"] += float(elapsed_ms or 0.0)
+        else:
+            _TELEMETRY[engine]["failures"] += 1
+
+
+def reset_laya_state() -> None:
+    """Clear cached Laya failure cooldown so initialization can be retried immediately."""
+    global _LAYA_FAILED_AT
+    _LAYA_FAILED_AT = None
 
 
 def get_laya_router(device: Optional[str] = None):
-    """Lazy-load and return the global Laya Router instance."""
-    global _LAYA_ROUTER, _LAYA_LOAD_FAILED
-    if _LAYA_LOAD_FAILED:
-        return None
+    """Lazy-load and return the global Laya Router instance with timed cooldown recovery."""
+    global _LAYA_ROUTER, _LAYA_FAILED_AT
+    if _LAYA_FAILED_AT is not None:
+        if (time.monotonic() - _LAYA_FAILED_AT) < _LAYA_COOLDOWN_SECONDS:
+            return None
+        _LAYA_FAILED_AT = None
     if _LAYA_ROUTER is None:
         try:
             from laya import Router
@@ -34,8 +83,8 @@ def get_laya_router(device: Optional[str] = None):
             _LAYA_ROUTER = Router(default="english", device=device)
             logger.info("Laya System-1 Decision Router successfully loaded.")
         except Exception as e:
-            logger.warning(f"Could not initialize Laya Router: {e}. Local decision engine disabled.")
-            _LAYA_LOAD_FAILED = True
+            logger.warning(f"Could not initialize Laya Router: {e}. Local decision engine entering {_LAYA_COOLDOWN_SECONDS:.0f}s cooldown.")
+            _LAYA_FAILED_AT = time.monotonic()
             return None
     return _LAYA_ROUTER
 
@@ -61,7 +110,7 @@ def predict_laya(state: str, questions: Dict[str, Any], device: Optional[str] = 
         if isinstance(raw_res, dict):
             # Check if answers is already nested
             source = raw_res.get("answers", raw_res)
-            for q_id, q_cfg in questions.items():
+            for q_id in questions:
                 if q_id in source and isinstance(source[q_id], dict):
                     q_res = source[q_id]
                     entry: Dict[str, Any] = {}
@@ -102,7 +151,7 @@ def predict_jev(state: str, questions: Dict[str, Any], api_key: Optional[str] = 
     if not key:
         return None
 
-    # Normalize choice questions for Jev API (requires 'criteria' as a dict)
+    # Normalize choice/score questions for Jev API ('choice' requires dict criteria, 'score' requires list criteria)
     normalized_questions: Dict[str, Any] = {}
     for q_id, q_cfg in questions.items():
         if isinstance(q_cfg, dict) and q_cfg.get("type") == "choice":
@@ -112,6 +161,14 @@ def predict_jev(state: str, questions: Dict[str, Any], api_key: Optional[str] = 
                 cfg["criteria"] = {str(item): str(item) for item in crit}
             elif isinstance(crit, dict):
                 cfg["criteria"] = crit
+            normalized_questions[q_id] = cfg
+        elif isinstance(q_cfg, dict) and q_cfg.get("type") == "score":
+            cfg = dict(q_cfg)
+            crit = cfg.get("criteria") or cfg.pop("levels", None)
+            if isinstance(crit, list):
+                cfg["criteria"] = [str(item) for item in crit]
+            elif isinstance(crit, dict):
+                cfg["criteria"] = [str(v) for v in crit.values()]
             normalized_questions[q_id] = cfg
         else:
             normalized_questions[q_id] = q_cfg
@@ -167,19 +224,33 @@ def execute_decision(
     if engine == "jev" or (api_key and engine != "laya"):
         jev_res = predict_jev(state, questions, api_key=api_key)
         if jev_res and jev_res.get("answers"):
+            _record_engine_telemetry("jev_cloud", True, jev_res.get("elapsed_ms", 0.0))
             return jev_res
+        _record_engine_telemetry("jev_cloud", False)
 
     # Try Laya local
+    laya_attempted = False
     if engine in ("laya", "auto") and os.environ.get("DISABLE_LOCAL_LAYA") != "1":
+        laya_attempted = True
         laya_res = predict_laya(state, questions)
         if laya_res and laya_res.get("answers"):
+            _record_engine_telemetry("laya_local", True, laya_res.get("elapsed_ms", 0.0))
             return laya_res
+        _record_engine_telemetry("laya_local", False)
 
     # Fallback to Jev if not tried already
     if engine != "jev":
         jev_res = predict_jev(state, questions, api_key=api_key)
         if jev_res and jev_res.get("answers"):
+            _record_engine_telemetry("jev_cloud", True, jev_res.get("elapsed_ms", 0.0))
+            if laya_attempted:
+                with _TELEMETRY_LOCK:
+                    _TELEMETRY["fallbacks"]["laya_to_jev"] += 1
             return jev_res
+        _record_engine_telemetry("jev_cloud", False)
+
+    with _TELEMETRY_LOCK:
+        _TELEMETRY["fallbacks"]["unavailable"] += 1
 
     return {
         "engine": "none",

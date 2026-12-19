@@ -16,9 +16,10 @@ cli_commands:
 # 🔍 Retriever Skill Specification
 
 ## 1. Overview
-The **Retriever Skill** executes semantic search across scientific literature chunks. It uses a high-precision two-stage pipeline:
-1. **First-Stage Hybrid Retrieval**: Combines Dense Vector Search (ChromaDB cosine similarity) with Sparse Lexical Search (Rank-BM25) with Reciprocal Rank Fusion (RRF).
-2. **Second-Stage Neural Reranking**: Applies a local FlashRank cross-encoder (`ms-marco-TinyBERT-L-2-v2`) to score query-passage interaction and weed out false positives.
+The **Retriever Skill** executes semantic search across scientific literature chunks. It uses a self-healing multi-stage pipeline:
+1. **First-Stage Hybrid Retrieval**: Combines Dense Vector Search (ChromaDB cosine similarity) with Sparse Lexical Search (Rank-BM25) with Reciprocal Rank Fusion (RRF), automatically filtering out `quarantined=True` chunks.
+2. **Second-Stage Neural Reranking**: Applies a local FlashRank cross-encoder (`ms-marco-TinyBERT-L-2-v2`) or System-1 (Laya/Jev) 3-way rubric reranker to score query-passage interaction and prune distractors.
+3. **Corrective RAG (CRAG) Recovery**: If all System-1 candidates are pruned or FlashRank confidence is low (`< 0.15`), automatically reformulates the query into high-signal keywords and performs a recovery search (`crag_re_retrieved=True`).
 
 ## 2. Chunk Structure & Metadata Contract
 Every retrieved chunk returned by `knowledge_retriever` adheres to this structured schema:

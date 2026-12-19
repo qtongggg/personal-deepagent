@@ -1,4 +1,5 @@
 from collections import Counter
+from contextlib import asynccontextmanager
 import json
 import logging
 import os
@@ -16,15 +17,35 @@ from src.skills.catalog_skill import query_catalog_sql
 from src.skills.ingestion.pipeline import download_url_to_temp_file, ingest_pdf_document
 from src.skills.ingestion.schemas import IngestionReport
 from src.skills.retriever_skill import retrieve_knowledge_chunks
+from src.utils.schemas import AgentResponse
 
 logger = logging.getLogger(__name__)
 
 TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), "templates", "viewer.html")
 
+
+def _warmup_agent_cache() -> None:
+    """Pre-compile and cache the default DeepAgent in background so Query #1 avoids setup cold start."""
+    try:
+        from src.agent import create_deep_research_agent
+        create_deep_research_agent()
+        logger.info("Pre-warmed default DeepAgent in _AGENT_CACHE.")
+    except Exception as exc:
+        logger.debug(f"Startup agent warmup skipped: {exc}")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if not os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("DISABLE_STARTUP_WARMUP") != "1":
+        threading.Thread(target=_warmup_agent_cache, daemon=True).start()
+    yield
+
+
 app = FastAPI(
     title="Personal DeepAgent API",
     description="Knowledge base, document chunk inspection, and autonomous deep research agent API.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -106,6 +127,84 @@ def ingest_document_endpoint(req: IngestRequest) -> IngestionReport:
 @app.get("/health")
 def health_check() -> Dict[str, str]:
     return {"status": "ok", "version": "0.1.0"}
+
+
+@app.get("/api/telemetry")
+def telemetry_snapshot(limit: int = Query(15, ge=1, le=100)) -> Dict[str, Any]:
+    """Return System-1 telemetry, recent query tracking runs, and aggregate latency/token metrics."""
+    from src.utils.decision_engine import get_decision_telemetry
+    from src.utils.trace_logger import query_trace_logs_sql, read_task_traces
+
+    summary: List[Dict[str, Any]] = []
+    try:
+        summary = query_trace_logs_sql(
+            "SELECT status, COALESCE(failure_category, 'none') AS failure_category, "
+            "COUNT(*) AS runs, ROUND(AVG(faithfulness_score), 3) AS avg_faithfulness, "
+            "ROUND(AVG(total_latency_ms), 2) AS avg_latency_ms, "
+            "ROUND(AVG(total_tokens), 1) AS avg_tokens "
+            "FROM agent_runs GROUP BY 1, 2"
+        )
+    except Exception as exc:
+        logger.debug(f"Trace telemetry query skipped: {exc}")
+
+    traces = read_task_traces()
+    total_runs = len(traces)
+    total_tokens_all = sum(t.total_tokens for t in traces)
+    avg_latency_ms = round(sum(t.total_latency_ms for t in traces) / total_runs, 2) if total_runs else 0.0
+    avg_tokens = round(total_tokens_all / total_runs, 1) if total_runs else 0.0
+
+    recent_runs = [
+        {
+            "run_id": t.run_id,
+            "timestamp": t.timestamp,
+            "source": t.source,
+            "query": t.query,
+            "total_latency_ms": t.total_latency_ms,
+            "prompt_tokens": t.prompt_tokens,
+            "completion_tokens": t.completion_tokens,
+            "total_tokens": t.total_tokens,
+            "stage_timings": [s.model_dump() for s in t.stage_timings],
+            "faithfulness_score": t.faithfulness_score,
+            "self_healing_applied": t.self_healing_applied,
+            "decision_engine": t.decision_engine,
+            "status": t.status,
+        }
+        for t in reversed(traces[-limit:])
+    ]
+
+    return {
+        "decision_engine": get_decision_telemetry(),
+        "trace_summary": summary,
+        "totals": {
+            "total_runs": total_runs,
+            "avg_latency_ms": avg_latency_ms,
+            "avg_tokens": avg_tokens,
+            "total_tokens": total_tokens_all,
+        },
+        "recent_runs": recent_runs,
+    }
+
+
+class QueryRequest(BaseModel):
+    query: str
+    user_id: str = "default_user"
+    enable_self_healing: bool = True
+
+
+@app.post("/api/query", response_model=AgentResponse)
+def run_normal_query_endpoint(req: QueryRequest) -> AgentResponse:
+    """Execute a normal single-query agent turn with end-to-end latency and token tracking."""
+    clean_q = req.query.strip()
+    if not clean_q:
+        raise HTTPException(status_code=400, detail="Query cannot be empty.")
+
+    from src.agent import run_agent_turn
+    return run_agent_turn(
+        query=clean_q,
+        user_id=req.user_id,
+        enable_self_healing=req.enable_self_healing,
+        trace_source="api_query",
+    )
 
 
 @app.get("/", response_class=HTMLResponse)

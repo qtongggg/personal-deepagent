@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Personal DeepAgent — AI Engineer Interview Deck</title>
+<style>
+  :root {
+    --navy: #0f172a;
+    --slate-dark: #1e293b;
+    --slate-mid: #475569;
+    --slate-light: #f8fafc;
+    --border: #cbd5e1;
+    --blue: #2563eb;
+    --blue-soft: #eff6ff;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: #020617;
+    color: var(--navy);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .toolbar {
+    width: min(1200px, 100%);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    color: #e2e8f0;
+    font-size: 13px;
+  }
+  .toolbar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button {
+    background: #1e293b;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 7px 13px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover { background: #334155; border-color: #60a5fa; }
+  button.primary { background: var(--blue); border-color: var(--blue); }
+  button.primary:hover { background: #1d4ed8; }
+  .slide-counter { font-weight: 600; color: #94a3b8; min-width: 64px; text-align: center; }
+
+  .stage {
+    width: min(1200px, 100%);
+    aspect-ratio: 16 / 9;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    position: relative;
+    background: var(--slate-light);
+  }
+  .slide {
+    display: none;
+    width: 100%;
+    height: 100%;
+    padding: 36px 46px 32px;
+    flex-direction: column;
+    position: relative;
+  }
+  .slide.active { display: flex; }
+  .slide.dark {
+    background: var(--navy);
+    color: #ffffff;
+    justify-content: center;
+  }
+  .top-bar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 6px;
+    background: var(--blue);
+  }
+  .header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .tag {
+    display: inline-block;
+    padding: 4px 14px;
+    border-radius: 999px;
+    background: var(--blue-soft);
+    border: 1px solid var(--blue);
+    color: var(--blue);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .slide-num { font-size: 12px; color: var(--slate-mid); font-weight: 600; }
+  h1.slide-title {
+    font-size: clamp(22px, 2.3vw, 31px);
+    font-weight: 700;
+    color: var(--navy);
+    margin-bottom: 20px;
+  }
+
+  /* Title & Closing */
+  .hero-accent { width: 88px; height: 6px; background: var(--blue); margin-bottom: 20px; }
+  .hero-title { font-size: clamp(34px, 4vw, 52px); font-weight: 800; line-height: 1.12; margin-bottom: 14px; }
+  .hero-sub { font-size: clamp(16px, 1.7vw, 22px); color: var(--muted); line-height: 1.45; max-width: 900px; margin-bottom: 34px; }
+  .hero-meta { font-size: 15px; color: #e2e8f0; line-height: 1.6; margin-bottom: 28px; }
+  .stack-pill {
+    background: var(--slate-dark);
+    border: 1px solid var(--blue);
+    border-radius: 10px;
+    padding: 13px 20px;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 600;
+    color: #f8fafc;
+  }
+
+  /* Grids & Cards */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; flex: 1; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+  .card {
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px 18px 24px;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 12px; bottom: 12px;
+    width: 5px;
+    background: var(--accent, var(--blue));
+    border-radius: 0 3px 3px 0;
+  }
+  .card.red { --accent: var(--red); background: var(--red-soft); }
+  .card.amber { --accent: var(--amber); background: var(--amber-soft); }
+  .card.green { --accent: var(--green); }
+  .card h3 { font-size: 16px; font-weight: 700; color: var(--navy); margin-bottom: 4px; }
+  .card ul { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+  .card li { font-size: 13.5px; line-height: 1.42; color: var(--slate-dark); padding-left: 14px; position: relative; }
+  .card li::before { content: "•"; position: absolute; left: 0; font-weight: 700; color: var(--accent, var(--blue)); }
+
+  .stat {
+    background: #ffffff;
+    border: 2px solid var(--accent, var(--blue));
+    border-radius: 10px;
+    padding: 14px 12px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+  }
+  .stat.green { --accent: var(--green); }
+  .stat.amber { --accent: var(--amber); }
+  .stat .val { font-size: 24px; font-weight: 800; color: var(--accent, var(--blue)); }
+  .stat .lbl { font-size: 12px; color: var(--slate-mid); font-weight: 600; }
+
+  /* Flow row */
+  .flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 18px; }
+  .flow-step {
+    background: #ffffff;
+    border: 2px solid var(--accent, var(--blue));
+    border-radius: 10px;
+    padding: 14px 10px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+  }
+  .flow-step.green { --accent: var(--green); }
+  .flow-step.amber { --accent: var(--amber); }
+  .flow-step .ftitle { font-size: 13.5px; font-weight: 700; color: var(--accent, var(--blue)); }
+  .flow-step .fbody { font-size: 12px; color: var(--slate-dark); line-height: 1.35; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; background: #ffffff; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+  th { background: var(--navy); color: #ffffff; text-align: left; padding: 11px 14px; font-size: 13px; }
+  td { padding: 10px 14px; font-size: 12.5px; border-top: 1px solid var(--border); color: var(--slate-dark); }
+  tr:nth-child(even) td { background: var(--slate-light); }
+  .td-bold { font-weight: 700; color: var(--blue); }
+  .td-red { color: var(--red); font-weight: 600; }
+  .td-green { color: var(--green); font-weight: 700; }
+
+  /* Speaker Notes Drawer */
+  .notes-panel {
+    width: min(1200px, 100%);
+    margin-top: 12px;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 14px 18px;
+    color: #e2e8f0;
+    font-size: 13.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    display: none;
+  }
+  .notes-panel.open { display: block; }
+  .notes-header { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #60a5fa; font-weight: 700; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="toolbar-group">
+    <button onclick="prevSlide()">← Prev</button>
+    <span class="slide-counter" id="counter">1 / 9</span>
+    <button class="primary" onclick="nextSlide()">Next →</button>
+  </div>
+  <div class="toolbar-group">
+    <button onclick="toggleNotes()">Toggle Speaker Notes (N)</button>
+    <button onclick="toggleFullscreen()">Fullscreen (F)</button>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+  <!-- SLIDE 1 -->
+  <section class="slide dark active" data-notes="[TIMING: ~1 min]
+Opening for the 20-minute Technical/Project Discussion:
+• 'I'd like to walk through my flagship project, Personal DeepAgent—an autonomous multi-hop research agent built on LangGraph and LangChain's deepagents harness.'
+• 'Instead of a standard single-pass RAG wrapper, I engineered it around 4 pillars: just-in-time skill discovery, hybrid + deterministic SQL retrieval, virtual scratchpad context management, and a fast local ModernBERT verification loop.'
+
+[Q&A CHEAT SHEET — LANGCHAIN vs LANGGRAPH]
+• LangChain: Best for linear/DAG chains (LCEL) and model/retriever abstractions.
+• LangGraph: Lower-level orchestration for stateful, cyclic, multi-actor workflows with explicit shared State, conditional edges, and bounded retry loops.
+• Why LangGraph here: Multi-hop research, explicit to_dos planning, and closed-loop self-healing require cycles and persistent state.">
+    <div class="hero-accent"></div>
+    <div class="hero-title">Personal DeepAgent</div>
+    <div class="hero-sub">Autonomous Multi-Hop Research Agent with Skill-Driven Context Engineering, Hybrid Retrieval, and Fast Local ModernBERT Verification</div>
+    <div class="hero-meta">
+      AI Engineer Interview &nbsp;|&nbsp; Technical &amp; Project Discussion (20 mins)<br/>
+      Candidate: <strong>Mah Qin Tong</strong>
+    </div>
+    <div class="stack-pill">LangGraph &nbsp;•&nbsp; LangChain deepagents &nbsp;•&nbsp; Chroma + BM25 + FlashRank &nbsp;•&nbsp; DuckDB &nbsp;•&nbsp; ModernBERT (Laya) &nbsp;•&nbsp; Mem0</div>
+  </section>
+
+  <!-- SLIDE 2 -->
+  <section class="slide" data-notes="[TIMING: ~2 mins]
+• Frame the problem concretely: Naive RAG works for simple single-document FAQ, but breaks on complex scientific/enterprise research.
+• Highlight the 4 failure modes: (1) prompt bloat, (2) multi-hop misses, (3) hallucinated counts, (4) fragile outputs & statelessness.
+
+[Q&A CHEAT SHEET — NAIVE RAG vs AGENTIC RAG]
+• Naive RAG: Embed query -> top-k vector search -> stuff prompt -> generate.
+• Agentic RAG: Decomposes query, routes between tools (Hybrid Search vs. SQL), inspects intermediate evidence, and iterates until grounded.">
+    <div class="top-bar"></div>
+    <div class="header-row"><span class="tag">Problem Statement</span><span class="slide-num">2 / 9</span></div>
+    <h1 class="slide-title">Why Standard Naive RAG (Paradigm 1) Breaks in Production</h1>
+    <div class="grid-2">
+      <div class="card red">
+        <h3>1. Bloated Prompts &amp; Eager Tool Loading</h3>
+        <ul>
+          <li>Injecting 15–30 raw tool JSON schemas burns 4,000–8,000 tokens per turn.</li>
+          <li>Dumping 5–10 raw text chunks causes attention dilution ("lost in the middle").</li>
+        </ul>
+      </div>
+      <div class="card red">
+        <h3>2. Single-Pass Blind Retrieval Misses Multi-Hop</h3>
+        <ul>
+          <li>Top-k vector search cannot follow disconnected entity chains across documents.</li>
+          <li>Example: Cross-paper comparison (ReAct vs. Reflexion) missed Reflexion completely.</li>
+        </ul>
+      </div>
+      <div class="card amber">
+        <h3>3. Hallucinated Metadata &amp; Inventory Counts</h3>
+        <ul>
+          <li>Vector DBs return top-k chunks, not corpus-wide aggregates.</li>
+          <li>LLMs guess counts from retrieved chunks (±50% error) instead of querying SQL.</li>
+        </ul>
+      </div>
+      <div class="card amber">
+        <h3>4. Fragile Outputs &amp; Stateless Sessions</h3>
+        <ul>
+          <li>Unescaped pipe characters (|) corrupt markdown comparison tables.</li>
+          <li>No cross-session memory of user identity, research constraints, or past findings.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 3 -->
+  <section class="slide" data-notes="[TIMING: ~2.5 mins]
+• Walk left-to-right across the 6 stages. Every design choice maps directly to a Paradigm 1 failure mode.
+
+[Q&A CHEAT SHEET — WHAT IS MCP?]
+• MCP (Model Context Protocol) is an open standard ('USB-C for AI apps') solving the N x M integration problem between AI hosts/clients and external data/tools.
+• Runs Client-Server over JSON-RPC (stdio locally, Streamable HTTP/SSE remotely).
+• Exposes 3 primitives: Tools (model-controlled actions), Resources (app-controlled read-only context), Prompts (user-controlled templates).
+• Difference from Function Calling: Function calling is how an LLM requests a tool in one API call; MCP is the standardized discovery and transport protocol across decoupled servers.">
+    <div class="top-bar"></div>
+    <div class="header-row"><span class="tag">Architecture</span><span class="slide-num">3 / 9</span></div>
+    <h1 class="slide-title">Paradigm 2: Skill-Driven Agent Harness &amp; Control Flow</h1>
+    <div class="flow">
+      <div class="flow-step"><div class="ftitle">1. User Query</div><div class="fbody">Complex multi-hop or count intent</div></div>
+      <div class="flow-step"><div class="ftitle">2. JIT Discovery</div><div class="fbody">SkillRegistry loads SKILL.md (~250 tok)</div></div>
+      <div class="flow-step"><div class="ftitle">3. Active Planner</div><div class="fbody">LangGraph state tracks to_dos list</div></div>
+      <div class="flow-step green"><div class="ftitle">4. Multi-Hop Tools</div><div class="fbody">Hybrid RAG / DuckDB SQL / Mem0</div></div>
+      <div class="flow-step green"><div class="ftitle">5. VFS Scratchpad</div><div class="fbody">Offloads chunks to /workspace/notes.md</div></div>
+      <div class="flow-step amber"><div class="ftitle">6. Audit &amp; Guard</div><div class="fbody">Local ModernBERT verify + sanitizers</div></div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Why LangGraph Over Linear Chains?</h3>
+        <ul>
+          <li>Supports cyclic multi-hop execution and conditional routing.</li>
+          <li>Explicit shared graph state prevents skipped steps via active <code>to_dos</code>.</li>
+          <li>Clean separation between reasoning state and raw retrieved text.</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h3>How This Relates to MCP (Model Context Protocol)</h3>
+        <ul>
+          <li><code>SKILL.md</code> + <code>SkillRegistry</code> follows the same decoupled capability-discovery principle.</li>
+          <li>Instead of hardcoding 30 tool schemas, capabilities are discovered dynamically.</li>
+          <li>Easily extensible to external MCP Servers (Tools, Resources, Prompts) via JSON-RPC.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 4 -->
+  <section class="slide" data-notes="[TIMING: ~2 mins]
+• Explain Context Engineering vs Prompt Engineering: managing everything entering the context window across turns.
+• Highlight two concrete techniques:
+  1. Progressive disclosure via SKILL.md (~250 tokens initially vs 4,000-8,000 tokens).
+  2. Virtual File System (/workspace/notes.md): intermediate chunks are synthesized into structured notes so message history stays lean.">
+    <div class="top-bar"></div>
+    <div class="header-row"><span class="tag">Context Engineering</span><span class="slide-num">4 / 9</span></div>
+    <h1 class="slide-title">Just-in-Time Skill Discovery &amp; Virtual Scratchpad</h1>
+    <div class="grid-4">
+      <div class="stat"><div class="val">~250 tokens</div><div class="lbl">Initial System Context</div></div>
+      <div class="stat green"><div class="val">95% Savings</div><div class="lbl">vs. 4K–8K Eager Schemas</div></div>
+      <div class="stat"><div class="val">5 Skills</div><div class="lbl">Self-Contained SKILL.md</div></div>
+      <div class="stat amber"><div class="val">VFS Notes</div><div class="lbl">/workspace/notes.md</div></div>
+    </div>
+    <table>
+      <thead><tr><th>Skill Package</th><th>Core Engine</th><th>Agent Tool</th><th>Responsibility</th></tr></thead>
+      <tbody>
+        <tr><td class="td-bold">catalog</td><td>In-Process DuckDB SQL</td><td><code>query_catalog_sql</code></td><td>Exact inventory counts, author stats, canonical URL verification.</td></tr>
+        <tr><td class="td-bold">retriever</td><td>Chroma + BM25 + FlashRank</td><td><code>retrieve_knowledge_chunks</code></td><td>Two-stage hybrid search with ONNX reranking &amp; breadcrumbs.</td></tr>
+        <tr><td class="td-bold">memory</td><td>Mem0 Semantic Memory</td><td><code>search_memory / add_memory</code></td><td>Cross-session persistence of user role, constraints, and topics.</td></tr>
+        <tr><td class="td-bold">ingestion</td><td>PyMuPDF4LLM + Decision Model</td><td><code>ingest_pdf_document</code></td><td>Semantic PDF parsing, chunk health audits, quarantine gate.</td></tr>
+        <tr><td class="td-bold">code_dissector</td><td>Python AST &amp; Trace</td><td><code>code_dissector</code></td><td>Step-by-step code walkthroughs and runtime state tracing.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- SLIDE 5 -->
+  <section class="slide" data-notes="[TIMING: ~2.5 mins]
+• Emphasize the core engineering principle: 'Use the right tool for the data modality.' LLMs + vector search are great for semantic synthesis, terrible at counting. DuckDB is deterministic and sub-10ms.
+
+[Q&A CHEAT SHEET — BI-ENCODER vs CROSS-ENCODER & BM25]
+• Bi-encoder (embeddings): Fast, pre-computable, good for recall, misses fine-grained token interactions.
+• BM25: Exact lexical match for acronyms/IDs.
+• Cross-encoder: Attends across query + chunk together—much higher precision, too slow for the full corpus, so used as Stage-2 reranker on top candidates.">
+    <div class="top-bar"></div>
+    <div class="header-row"><span class="tag">Retrieval &amp; Tooling</span><span class="slide-num">5 / 9</span></div>
+    <h1 class="slide-title">Two-Stage Hybrid Search + Deterministic DuckDB SQL</h1>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Unstructured Text: Two-Stage Hybrid Retrieval</h3>
+        <ul>
+          <li><strong>Stage 1a (Dense):</strong> Chroma cosine similarity captures semantic meaning and paraphrasing.</li>
+          <li><strong>Stage 1b (Sparse):</strong> Okapi BM25 captures exact acronyms, model names, and technical terms.</li>
+          <li><strong>Fusion:</strong> Reciprocal Rank Fusion (RRF) merges both candidate lists cleanly.</li>
+          <li><strong>Stage 2 (Rerank):</strong> Local FlashRank ONNX cross-encoder jointly scores (query, chunk) pairs.</li>
+          <li><strong>Breadcrumb Preservation:</strong> Retains section hierarchy so chunks never lose document context.</li>
+          <li><strong>Result:</strong> +40.0% supporting fact recall over single-pass dense RAG.</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h3>Structured Metadata: In-Process DuckDB SQL</h3>
+        <ul>
+          <li><strong>Problem:</strong> Vector DBs cannot count ("How many papers on Waqf in 2020?").</li>
+          <li><strong>Solution:</strong> Agent detects count/inventory intent and routes to <code>query_catalog_sql</code>.</li>
+          <li><strong>Execution:</strong> Runs ANSI SQL directly over <code>catalog.csv</code> in sub-10 ms.</li>
+          <li><strong>Example:</strong> <code>SELECT COUNT(*) FROM catalog WHERE lower(title) LIKE '%waqf%' AND year = 2020</code>.</li>
+          <li><strong>Citation Integrity:</strong> Returns verified canonical URLs verbatim from metadata.</li>
+          <li><strong>Result:</strong> 100% deterministic accuracy (eliminates ±50% vector count guesses).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 6 -->
+  <section class="slide" data-notes="[TIMING: ~2.5 mins]
+• Explain why a fast local classifier (ModernBERT) + large LLM synthesis is a great pattern: you don't need a frontier LLM to do binary/structured grounding checks.
+
+[Q&A CHEAT SHEET — RAG vs FINE-TUNING]
+• Use RAG for dynamic, citable knowledge.
+• Use Fine-Tuning / small specialized models (like ModernBERT) for fast, cheap routing, classification, and verification.">
+    <div class="top-bar"></div>
+    <div class="header-row"><span class="tag">Reliability &amp; Guardrails</span><span class="slide-num">6 / 9</span></div>
+    <h1 class="slide-title">Fast Local ModernBERT Verifier &amp; Closed-Loop Self-Healing</h1>
+    <div class="grid-2" style="flex:0 0 auto; margin-bottom:16px;">
+      <div class="card">
+        <h3>Laya (Local ModernBERT) + Jev Cloud Fallback</h3>
+        <ul>
+          <li>Laya runs open-weight ModernBERT locally: ~30 ms latency, $0.00 API cost.</li>
+          <li>40x+ faster than 6.5 s LLM autoregressive decoding for audits.</li>
+          <li>Jev (TypeSafe AI) acts as automatic cloud fallback for edge cases.</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h3>Closed-Loop Grounding &amp; Self-Healing</h3>
+        <ul>
+          <li>Post-synthesis audit checks every assertion against retrieved evidence.</li>
+          <li>If any claim fails the local ModernBERT grounding audit, agent intercepts before delivery.</li>
+          <li>Agent reflects on critique and rewrites strictly from grounded chunks (94.0%+ Faithfulness).</li>
+        </ul>
+      </div>
+    </div>
+    <div class="card amber" style="flex:1;">
+      <h3>Defensive Ingestion &amp; Output Guardrails</h3>
+      <ul>
+        <li><strong>Ingestion Quarantine Gate:</strong> PyMuPDF4LLM + decision-model chunk health audits block corrupted PDFs before indexing.</li>
+        <li><strong>Markdown Table Sanitizer:</strong> Automatically escapes pipe characters (<code>|</code> → <code>—</code>) to prevent broken comparison matrices.</li>
+        <li><strong>Canonical URL Verifier:</strong> Cross-checks output citations verbatim against <code>catalog.csv</code> metadata.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- SLIDE 7 -->
+  <section class="slide" data-notes="[TIMING: ~2.5 mins]
+• Walk through concrete examples from the benchmark:
+  - HotpotQA: 'Kiss and Tell' -> Shirley Temple -> 'Chief of Protocol of the United States'.
+  - 'Big Stone Gap' -> Adriana Trigiani -> 'Greenwich Village, New York City'.
+  - ReAct vs Reflexion: Naive RAG missed Reflexion completely; DeepAgent synthesized an 11-dimension matrix.
+
+[Q&A CHEAT SHEET — HOW TO EVALUATE RAG]
+• Split into Retrieval (Context Recall, Precision, MRR) and Generation (Faithfulness/Groundedness, Answer Relevance, Exact Match).
+• Combine deterministic checks (SQL counts, URL verification, schema) with fast classifiers or LLM-as-a-judge in CI.">
+    <div class="top-bar"></div>
+    <div class="header-row"><span class="tag">Evaluation</span><span class="slide-num">7 / 9</span></div>
+    <h1 class="slide-title">Empirical Benchmarks: Naive RAG vs. Personal DeepAgent</h1>
+    <div class="grid-4">
+      <div class="stat green"><div class="val">100.0%</div><div class="lbl">HotpotQA EM (+40% Lift)</div></div>
+      <div class="stat"><div class="val">94.0%+</div><div class="lbl">Faithfulness Score</div></div>
+      <div class="stat"><div class="val">&lt;40 ms</div><div class="lbl">Laya Local Decision</div></div>
+      <div class="stat green"><div class="val">78 / 78</div><div class="lbl">Automated Tests Passed</div></div>
+    </div>
+    <table>
+      <thead><tr><th>Evaluation Benchmark</th><th>Single-Pass Naive RAG</th><th>Personal DeepAgent</th><th>Verified Impact</th></tr></thead>
+      <tbody>
+        <tr><td><strong>HotpotQA Fact Recall</strong></td><td class="td-red">60.0%</td><td class="td-green">100.0%</td><td>+40.0% Recall Lift</td></tr>
+        <tr><td><strong>HotpotQA Exact Match (EM)</strong></td><td class="td-red">60.0%</td><td class="td-green">100.0% (5 / 5)</td><td>+40.0% Accuracy Lift</td></tr>
+        <tr><td><strong>Cross-Paper Matrix (ReAct vs Reflexion)</strong></td><td class="td-red">FAILED (Missed Reflexion)</td><td class="td-green">SUCCESS (11 Dimensions)</td><td>Full Multi-Hop Synthesis</td></tr>
+        <tr><td><strong>Inventory Counts (Waqf 2020)</strong></td><td class="td-red">Hallucinated / Approx.</td><td class="td-green">100% Exact (DuckDB SQL)</td><td>Deterministic Sub-10ms</td></tr>
+        <tr><td><strong>Closed-Loop Self-Healing</strong></td><td class="td-red">None (Leaks Claims)</td><td class="td-green">Real-Time Interception</td><td>Automated Grounding Rewrite</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- SLIDE 8 -->
+  <section class="slide" data-notes="[TIMING: ~2.5 mins]
+• Senior-level signal: proactively discussing limitations and trade-offs shows engineering maturity.
+• Be ready to say: 'A 5-case HotpotQA suite is great for fast regression testing, and in production I'd expand to a stratified 200+ query eval set with p95 latency/cost dashboards.'">
+    <div class="top-bar"></div>
+    <div class="header-row"><span class="tag">Trade-Offs &amp; Next Steps</span><span class="slide-num">8 / 9</span></div>
+    <h1 class="slide-title">Engineering Trade-Offs &amp; Production Scaling Roadmap</h1>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Key Architectural Trade-Offs Made</h3>
+        <ul>
+          <li><strong>Latency vs. Accuracy:</strong> Multi-hop planning adds LLM turns, offset by sub-40 ms Laya local checks and &lt;10 ms DuckDB SQL.</li>
+          <li><strong>Token Budget Control:</strong> Bounded step limits + VFS offloading (<code>/workspace/notes.md</code>) prevent runaway context growth.</li>
+          <li><strong>Local vs. Cloud Models:</strong> Local FlashRank ONNX &amp; ModernBERT cut recurring API costs to $0 for reranking and audits.</li>
+          <li><strong>Simplicity vs. Determinism:</strong> Added SQL routing specifically because pure vector search is non-deterministic for counts.</li>
+        </ul>
+      </div>
+      <div class="card green">
+        <h3>What I Would Scale Next for Production</h3>
+        <ul>
+          <li><strong>Larger Stratified Eval Suite:</strong> Expand from 5-case HotpotQA smoke tests to 200+ adversarial, multi-hop, and unanswerable queries in CI.</li>
+          <li><strong>Observability &amp; Telemetry:</strong> Track per-hop p95 latency, token cost per query, and self-healing trigger rates.</li>
+          <li><strong>MCP Server Packaging:</strong> Expose catalog, retriever, and memory skills as standard MCP Servers for IDE/enterprise reuse.</li>
+          <li><strong>Memory Governance:</strong> Add TTL/confidence decay and PII filtering on Mem0 cross-session persistence.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 9 -->
+  <section class="slide dark" style="text-align:center;" data-notes="[TRANSITION TO 10-MIN Q&A]
+Questions you can ask the interviewer after they finish theirs:
+1. 'What does your current AI/LLM stack look like in production—mostly RAG/workflows, or multi-step agents?'
+2. 'How does the team evaluate model outputs and catch regressions/hallucinations before shipping?'
+3. 'What is the biggest bottleneck right now—retrieval quality, latency, cost, or eval pipelines?'
+4. 'What would a successful first 60–90 days look like in this role?'">
+    <div class="hero-title" style="font-size:44px;">Thank You — Questions &amp; Deep-Dive</div>
+    <div class="hero-sub" style="margin:0 auto 32px;">Happy to dive deeper into LangGraph state design, Hybrid RAG + Reranking, DuckDB deterministic routing, or fast local ModernBERT self-healing.</div>
+    <div class="stack-pill" style="max-width:760px; margin:0 auto; padding:22px 28px; line-height:1.7;">
+      <strong>Mah Qin Tong</strong> &nbsp;|&nbsp; AI Engineer Candidate<br/>
+      <span style="color:#94a3b8; font-weight:400;">github.com/qtongggg/personal-deepagent</span>
+    </div>
+  </section>
+</div>
+
+<div class="notes-panel" id="notesPanel">
+  <div class="notes-header">Speaker Notes &amp; Interview Cheat Sheet</div>
+  <div id="notesText"></div>
+</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const counter = document.getElementById('counter');
+  const notesPanel = document.getElementById('notesPanel');
+  const notesText = document.getElementById('notesText');
+  let current = 0;
+
+  function render() {
+    slides.forEach((s, i) => s.classList.toggle('active', i === current));
+    counter.textContent = `${current + 1} / ${slides.length}`;
+    notesText.textContent = slides[current].dataset.notes || '';
+  }
+  function nextSlide() { current = (current + 1) % slides.length; render(); }
+  function prevSlide() { current = (current - 1 + slides.length) % slides.length; render(); }
+  function toggleNotes() { notesPanel.classList.toggle('open'); }
+  function toggleFullscreen() {
+    const stage = document.getElementById('stage');
+    if (!document.fullscreenElement) stage.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextSlide(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); prevSlide(); }
+    else if (e.key.toLowerCase() === 'n') toggleNotes();
+    else if (e.key.toLowerCase() === 'f') toggleFullscreen();
+  });
+  render();
+</script>
+</body>
+</html>

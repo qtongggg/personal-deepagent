@@ -1,5 +1,5 @@
 import re
-from typing import List, Optional
+from typing import List
 from src.skills.ingestion.schemas import DocumentMetadata, IngestionChunk
 
 

@@ -5,11 +5,11 @@ Skill Registry for Personal DeepAgent Paradigm 2 Architecture
 Dynamically discovers, parses, and dispatches tools and SOPs from `src/skills/*/SKILL.md`.
 """
 
+import difflib
 import logging
-import os
 from pathlib import Path
 import re
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 import yaml
 
 logger = logging.getLogger(__name__)
@@ -178,11 +178,14 @@ class SkillRegistry:
         return list(self.tools.values())
 
     def execute_tool(self, tool_name: str, args: Any) -> Any:
-        """Execute a tool dynamically by name with safe argument handling."""
+        """Execute a tool dynamically by name with safe argument handling and recovery hints."""
         tool = self.get_tool(tool_name)
         if tool is None:
-            avail = ", ".join(sorted(self.tools.keys()))
-            return f"Error: Tool '{tool_name}' not found. Available tools: {avail}"
+            avail_list = sorted(self.tools.keys())
+            matches = difflib.get_close_matches(str(tool_name), avail_list, n=2, cutoff=0.4)
+            suggestion = f" Did you mean: {', '.join(matches)}?" if matches else ""
+            avail = ", ".join(avail_list)
+            return f"Error: Tool '{tool_name}' not found.{suggestion} Available tools: {avail}"
 
         try:
             # Handle LangChain BaseTool / @tool
@@ -208,7 +211,11 @@ class SkillRegistry:
                 return f"Error: Tool '{tool_name}' is not callable."
         except Exception as e:
             logger.error(f"Execution error in tool '{tool_name}': {e}")
-            return f"Execution error in tool '{tool_name}': {e}"
+            schema_info = ""
+            args_schema = getattr(tool, "args_schema", None)
+            if args_schema is not None and hasattr(args_schema, "model_fields"):
+                schema_info = f" Expected parameters: {list(args_schema.model_fields.keys())}."
+            return f"Execution error in tool '{tool_name}': {e}.{schema_info}"
 
 
 # Singleton registry instance

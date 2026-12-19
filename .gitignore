@@ -30,6 +30,7 @@ wheels/
 # Virtual Filesystem & Agent Scratchpad
 workspace/
 *.scratchpad.md
+logs/
 
 # Vector Databases & Embeddings cache
 .chroma/

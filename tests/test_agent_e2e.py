@@ -1,10 +1,8 @@
-import json
-import pytest
 from src.agent import run_agent_turn
-from src.skills.catalog_skill import get_catalog_stats, query_catalog_sql
-from src.skills.memory_skill import add_memory, get_memory_client, search_memory
+from src.skills.catalog_skill import query_catalog_sql
+from src.skills.memory_skill import add_memory, search_memory
 from src.skills.retriever_skill import retrieve_knowledge_chunks
-from src.utils.sanitizer import build_final_response, restore_verbatim_catalog_urls, sanitize_table_pipes
+from src.utils.sanitizer import build_final_response
 from tests.mock_model import MockChatModel
 
 

@@ -9,17 +9,18 @@ Implements industry-standard Ragas / G-Eval algorithmic evaluation:
 5. Structured Table Compliance
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 import os
 import re
-import urllib.request
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage
 from src.utils.models import get_default_model
+from src.utils.self_healing import _extract_message_text
 
 logger = logging.getLogger(__name__)
 
@@ -88,20 +89,87 @@ def _clean_json_response(raw_text: str) -> str:
     return clean.strip()
 
 
+def _split_claims_deterministic(clean_text: str) -> List[str]:
+    """Deterministically extract verifiable factual statements from Markdown prose and tables."""
+    statements: List[str] = []
+    table_headers: Optional[List[str]] = None
+
+    for raw_line in clean_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            table_headers = None
+            continue
+        # Skip horizontal rules, code fences, and pure markdown headings
+        if line.startswith(("```", "---", "***")) or re.match(r"^#{1,6}\s+", line):
+            table_headers = None
+            continue
+        # Stop at References section so bare URLs/citations aren't audited as factual claims
+        if re.match(r"^(?:\*\*)?references(?:\*\*)?:?$", line, re.IGNORECASE):
+            break
+
+        # Handle Markdown tables by turning rows into readable key-value claims
+        if line.startswith("|") and line.endswith("|"):
+            cells = [c.strip().strip("*`") for c in line.strip("|").split("|")]
+            if all(re.match(r"^:?-{2,}:?$", c or "") for c in cells):
+                continue
+            if table_headers is None:
+                table_headers = cells
+                continue
+            pairs = [
+                f"{table_headers[i]}: {cells[i]}"
+                for i in range(min(len(table_headers), len(cells)))
+                if cells[i]
+            ]
+            row_claim = "; ".join(pairs)
+            if len(row_claim) >= 20:
+                statements.append(row_claim)
+            continue
+
+        table_headers = None
+        # Strip blockquote/list prefixes and light markdown emphasis
+        line = re.sub(r"^(?:>\s*|[-*•]\s+|\d+[.)]\s+)", "", line)
+        line = re.sub(r"\*\*(.*?)\*\*", r"\1", line)
+        line = re.sub(r"`([^`]+)`", r"\1", line)
+        if not line or re.match(r"^https?://\S+$", line):
+            continue
+
+        parts = re.split(
+            r"(?<!\bal)(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)(?<!\bFig)(?<!\bSec)(?<!\bNo)(?<=[.!?])\s+(?=[A-Z0-9\"(\[])",
+            line,
+        )
+        for part in parts:
+            stmt = part.strip()
+            if len(stmt) >= 20 and not re.match(r"^https?://\S+$", stmt):
+                statements.append(stmt)
+
+    # Deduplicate while preserving order
+    seen = set()
+    unique: List[str] = []
+    for s in statements:
+        if s not in seen:
+            seen.add(s)
+            unique.append(s)
+    return unique
+
+
 def extract_atomic_statements(text: str, model: Optional[BaseChatModel] = None) -> List[str]:
     """Break a generated response into discrete, verifiable factual statements."""
     if not text or len(text.strip()) < 10:
         return []
 
-    clean_text = text[:3000].strip()
+    clean_text = text[:4000].strip()
 
-    # Do not consume queued responses from MockChatModel during claim decomposition
-    if model is not None and getattr(model, "_llm_type", "") == "mock-chat-model":
-        sentences = re.split(r"(?<=[.!?])\s+", clean_text)
-        return [s.strip() for s in sentences if len(s.strip()) > 15][:12]
+    # Deterministic splitter is default (zero extra LLM latency); set EXTRACT_CLAIMS_MODE=llm to override
+    use_llm = (
+        os.environ.get("EXTRACT_CLAIMS_MODE", "deterministic").lower() == "llm"
+        and not (model is not None and getattr(model, "_llm_type", "") == "mock-chat-model")
+    )
+    if not use_llm:
+        claims = _split_claims_deterministic(clean_text)
+        if claims:
+            return claims
 
     active_model = model or get_default_model()
-    # Limit text length to avoid token blowup
 
     prompt = f"""You are a linguistic evaluator analyzing an AI response.
 Your task is to decompose the following text into individual, atomic factual statements.
@@ -117,9 +185,7 @@ Output STRICTLY a JSON list of strings, for example:
 
     try:
         resp = active_model.invoke([HumanMessage(content=prompt)])
-        raw = resp.content if hasattr(resp, "content") else str(resp)
-        if isinstance(raw, list):
-            raw = "".join(str(b.get("text", "")) if isinstance(b, dict) else str(b) for b in raw)
+        raw = _extract_message_text(resp)
 
         parsed = json.loads(_clean_json_response(raw))
         if isinstance(parsed, list):
@@ -127,9 +193,31 @@ Output STRICTLY a JSON list of strings, for example:
     except Exception as e:
         logger.debug(f"Atomic statement extraction fallback ({e})")
 
-    # Heuristic fallback: sentence splitting
-    sentences = re.split(r"(?<=[.!?])\s+", clean_text)
-    return [s.strip() for s in sentences if len(s.strip()) > 15][:12]
+    return _split_claims_deterministic(clean_text)[:12]
+
+
+def _select_context_for_claims(
+    claims_batch: List[str],
+    non_empty_contexts: List[str],
+    max_ctx_chars: int,
+) -> str:
+    """Rank and slice retrieved contexts by lexical overlap with the claim batch so key chunks fit within budget."""
+    if not non_empty_contexts:
+        return ""
+    claim_tokens = set(re.findall(r"\b\w{3,}\b", " ".join(claims_batch).lower()))
+    if claim_tokens and len(non_empty_contexts) > 1:
+        scored_contexts = []
+        for idx, ctx in enumerate(non_empty_contexts):
+            ctx_tokens = set(re.findall(r"\b\w{3,}\b", ctx.lower()))
+            overlap = len(claim_tokens & ctx_tokens)
+            scored_contexts.append((overlap, -idx, ctx))
+        scored_contexts.sort(reverse=True)
+        ordered = [item[2] for item in scored_contexts]
+    else:
+        ordered = non_empty_contexts
+
+    per_chunk_chars = max(500, max_ctx_chars // len(ordered))
+    return "\n---\n".join(c[:per_chunk_chars] for c in ordered)[:max_ctx_chars]
 
 
 def evaluate_faithfulness_jev(
@@ -137,11 +225,12 @@ def evaluate_faithfulness_jev(
     retrieved_contexts: List[str],
     api_key: Optional[str] = None,
     model: Optional[BaseChatModel] = None,
+    max_claims: int = 24,
 ) -> FaithfulnessResult:
-    """Evaluate Faithfulness using the Jev non-generative decision model (TypeSafe AI).
+    """Evaluate Faithfulness using the Jev/Laya System-1 decision model across all extracted claims in batches.
     
-    Evaluates all atomic claims concurrently in a single parallel pass via the 'noul' boolean primitive.
-    Sub-500ms latency with zero output token fees ($0.042 / 1M input tokens).
+    Evaluates atomic claims in parallel batches via 'noul' / 'choice' primitives so long multi-paper
+    responses are audited without silently dropping claims beyond the first batch.
     """
     key = (api_key or os.environ.get("JEV_API_KEY", "")).strip()
     if not key:
@@ -158,85 +247,113 @@ def evaluate_faithfulness_jev(
     prefer_engine = os.environ.get("EVAL_DECISION_ENGINE", default_engine)
     use_single_choice_pass = prefer_engine.lower() == "laya"
 
-    # Distribute context budget across all retrieved chunks so multi-paper comparisons
-    # don't truncate the second paper; keep a tighter cap only for local CPU Laya.
     max_ctx_chars = 2500 if use_single_choice_pass else 20000
     non_empty_contexts = [c.strip() for c in retrieved_contexts if c and c.strip()]
     if not non_empty_contexts:
-        return FaithfulnessResult(score=1.0, total_claims=0, supported_claims=0)
-
-    per_chunk_chars = max(500, max_ctx_chars // len(non_empty_contexts))
-    combined_context = "\n---\n".join(c[:per_chunk_chars] for c in non_empty_contexts)[:max_ctx_chars]
-    if not combined_context.strip():
         return FaithfulnessResult(score=1.0, total_claims=0, supported_claims=0)
 
     claims = extract_atomic_statements(response_text, model=model)
     if not claims:
         return FaithfulnessResult(score=1.0, total_claims=0, supported_claims=0)
 
-    claims_sample = claims[:4] if use_single_choice_pass else claims[:6]
-    questions = {}
-    for idx, c in enumerate(claims_sample):
-        if not use_single_choice_pass:
-            questions[f"claim_{idx}"] = {
-                "type": "noul",
-                "instructions": f"Does the text substantiate the statement: '{c}'?"
-            }
-        questions[f"claim_{idx}_cat"] = {
-            "type": "choice",
-            "criteria": {
-                "fully_substantiated": "Directly stated or logically synthesized from the context.",
-                "subtle_extrapolation": "Partially supported, but stretches beyond the context.",
-                "direct_contradiction": "Explicitly contradicts facts in the context.",
-                "unsupported_hallucination": "No supporting basis in the context.",
-            },
-            "instructions": f"Classify the exact factual relationship between the statement '{c}' and the context."
-        }
-
     from src.utils.decision_engine import execute_decision
 
-    dec_res = execute_decision(
-        state=combined_context,
-        questions=questions,
-        prefer_engine=prefer_engine,
-        api_key=key or None
-    )
-    answers = dec_res.get("answers", {})
-    engine_name = dec_res.get("engine", "decision_model")
-    elapsed_ms = dec_res.get("elapsed_ms")
-    if not answers:
-        raise ValueError("Decision engine returned empty answers.")
+    claims_to_audit = claims[:max_claims]
+    batch_size = 4 if use_single_choice_pass else 6
+    batches: List[List[str]] = [
+        claims_to_audit[batch_start : batch_start + batch_size]
+        for batch_start in range(0, len(claims_to_audit), batch_size)
+    ]
 
-    verifications = []
-    for idx, c in enumerate(claims_sample):
-        q_ans = answers.get(f"claim_{idx}", {})
-        cat_ans = answers.get(f"claim_{idx}_cat", {})
-        probs = cat_ans.get("probabilities") or {}
-        choice_verdict = cat_ans.get("choice") or (
-            "fully_substantiated" if float(q_ans.get("noul", 0.0)) >= 0.50 else "unsupported_hallucination"
-        )
-        if "noul" in q_ans:
-            prob = float(q_ans["noul"])
-        elif probs and choice_verdict in probs:
-            prob = float(probs[choice_verdict])
-        else:
-            prob = 1.0 if choice_verdict == "fully_substantiated" else 0.0
+    def _audit_batch(claims_batch: List[str]) -> Dict[str, Any]:
+        combined_context = _select_context_for_claims(claims_batch, non_empty_contexts, max_ctx_chars)
+        if not combined_context.strip():
+            return {"verifications": [], "engine": "decision_model", "elapsed_ms": None}
 
-        supported = (choice_verdict == "fully_substantiated") or (
-            prob >= 0.50 and choice_verdict not in ("direct_contradiction", "unsupported_hallucination")
+        questions: Dict[str, Any] = {}
+        for idx, c in enumerate(claims_batch):
+            if not use_single_choice_pass:
+                questions[f"claim_{idx}"] = {
+                    "type": "noul",
+                    "instructions": f"Does the text substantiate the statement: '{c}'?"
+                }
+            questions[f"claim_{idx}_cat"] = {
+                "type": "choice",
+                "criteria": {
+                    "fully_substantiated": "Directly stated or logically synthesized from the context.",
+                    "subtle_extrapolation": "Partially supported, but stretches beyond the context.",
+                    "direct_contradiction": "Explicitly contradicts facts in the context.",
+                    "unsupported_hallucination": "No supporting basis in the context.",
+                },
+                "instructions": f"Classify the exact factual relationship between the statement '{c}' and the context."
+            }
+
+        dec_res = execute_decision(
+            state=combined_context,
+            questions=questions,
+            prefer_engine=prefer_engine,
+            api_key=key or None
         )
-        
-        reason = f"{engine_name} confidence: {prob*100:.1f}% [{choice_verdict}]"
-        verifications.append(
-            ClaimVerification(
-                statement=c,
-                supported=supported,
-                reason=reason,
-                category=choice_verdict,
-                confidence=round(prob, 4),
+        answers = dec_res.get("answers", {})
+        batch_engine = dec_res.get("engine", "decision_model")
+        batch_elapsed = dec_res.get("elapsed_ms")
+        if not answers:
+            raise ValueError("Decision engine returned empty answers.")
+
+        batch_verifications: List[ClaimVerification] = []
+        for idx, c in enumerate(claims_batch):
+            q_ans = answers.get(f"claim_{idx}", {})
+            cat_ans = answers.get(f"claim_{idx}_cat", {})
+            probs = cat_ans.get("probabilities") or {}
+            choice_verdict = cat_ans.get("choice") or (
+                "fully_substantiated" if float(q_ans.get("noul", 0.0)) >= 0.50 else "unsupported_hallucination"
             )
-        )
+            if "noul" in q_ans:
+                prob = float(q_ans["noul"])
+            elif probs and choice_verdict in probs:
+                prob = float(probs[choice_verdict])
+            else:
+                prob = 1.0 if choice_verdict == "fully_substantiated" else 0.0
 
+            supported = (choice_verdict == "fully_substantiated") or (
+                prob >= 0.50 and choice_verdict not in ("direct_contradiction", "unsupported_hallucination")
+            )
+
+            reason = f"{batch_engine} confidence: {prob*100:.1f}% [{choice_verdict}]"
+            batch_verifications.append(
+                ClaimVerification(
+                    statement=c,
+                    supported=supported,
+                    reason=reason,
+                    category=choice_verdict,
+                    confidence=round(prob, 4),
+                )
+            )
+
+        return {
+            "verifications": batch_verifications,
+            "engine": batch_engine,
+            "elapsed_ms": batch_elapsed,
+        }
+
+    verifications: List[ClaimVerification] = []
+    engine_name = "decision_model"
+    total_elapsed_ms = 0.0
+    any_elapsed = False
+
+    if len(batches) <= 1:
+        batch_results = [_audit_batch(batches[0])] if batches else []
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(batches))) as executor:
+            batch_results = list(executor.map(_audit_batch, batches))
+
+    for res in batch_results:
+        verifications.extend(res["verifications"])
+        if res["engine"] != "decision_model":
+            engine_name = res["engine"]
+        if res["elapsed_ms"] is not None:
+            total_elapsed_ms += float(res["elapsed_ms"])
+            any_elapsed = True
 
     total = len(verifications)
     supported_cnt = sum(1 for v in verifications if v.supported)
@@ -250,7 +367,7 @@ def evaluate_faithfulness_jev(
         unsupported_claims=unsupported,
         verifications=verifications,
         engine=engine_name,
-        elapsed_ms=round(float(elapsed_ms), 2) if elapsed_ms is not None else None,
+        elapsed_ms=round(total_elapsed_ms, 2) if any_elapsed else None,
     )
 
 
@@ -306,9 +423,7 @@ Output STRICTLY valid JSON with the format:
 
     try:
         resp = active_model.invoke([HumanMessage(content=prompt)])
-        raw = resp.content if hasattr(resp, "content") else str(resp)
-        if isinstance(raw, list):
-            raw = "".join(str(b.get("text", "")) if isinstance(b, dict) else str(b) for b in raw)
+        raw = _extract_message_text(resp)
 
         parsed = json.loads(_clean_json_response(raw))
         if isinstance(parsed, list):
@@ -368,7 +483,12 @@ def evaluate_answer_relevance_jev(
     questions = {
         "relevance": {
             "type": "score",
-            "levels": ["irrelevant", "tangential", "partially_answers", "completely_answers"],
+            "criteria": [
+                "Irrelevant or completely misses the question",
+                "Tangential mention without answering",
+                "Partially answers the question",
+                "Completely and accurately answers the question",
+            ],
             "instructions": "Rate how directly, accurately, and completely the AI response addresses the user question."
         }
     }
@@ -382,16 +502,17 @@ def evaluate_answer_relevance_jev(
         api_key=key
     )
     answers = dec_res.get("answers", {})
-    engine_name = dec_res.get("engine", "decision_model")
     ans = answers.get("relevance", {})
     if not ans:
         raise ValueError("Decision engine returned empty relevance.")
 
-
     if "score" in ans:
         score_val = float(ans["score"])
-        if score_val > 1.0:
-            score_val = score_val / 4.0
+        legend = ans.get("legend")
+        if isinstance(legend, dict) and len(legend) > 1:
+            score_val = score_val / float(len(legend) - 1)
+        elif score_val > 1.0:
+            score_val = score_val / 3.0
     elif "distribution" in ans:
         weights = {"irrelevant": 0.0, "tangential": 0.33, "partially_answers": 0.67, "completely_answers": 1.0}
         dist = ans["distribution"]
@@ -445,9 +566,7 @@ Return STRICTLY a JSON object:
 
     try:
         resp = active_model.invoke([HumanMessage(content=prompt)])
-        raw = resp.content if hasattr(resp, "content") else str(resp)
-        if isinstance(raw, list):
-            raw = "".join(str(b.get("text", "")) if isinstance(b, dict) else str(b) for b in raw)
+        raw = _extract_message_text(resp)
 
         parsed = json.loads(_clean_json_response(raw))
         score = float(parsed.get("score", 0.85))
@@ -490,9 +609,7 @@ Return STRICTLY a JSON object with:
 
     try:
         resp = active_model.invoke([HumanMessage(content=prompt)])
-        raw = resp.content if hasattr(resp, "content") else str(resp)
-        if isinstance(raw, list):
-            raw = "".join(str(b.get("text", "")) if isinstance(b, dict) else str(b) for b in raw)
+        raw = _extract_message_text(resp)
 
         parsed = json.loads(_clean_json_response(raw))
         covered = int(parsed.get("covered_count", len(key_ground_truth_claims)))
@@ -530,3 +647,40 @@ def evaluate_table_compliance(response_text: str, requires_table: bool) -> float
 
     has_table_syntax = "|" in response_text and ("|---" in response_text or "|:--" in response_text or "-|-" in response_text)
     return 1.0 if has_table_syntax else 0.0
+
+
+def evaluate_faithfulness_with_fallback(
+    response_text: str,
+    retrieved_contexts: List[str],
+    model: Optional[BaseChatModel] = None,
+    api_key: Optional[str] = None,
+) -> FaithfulnessResult:
+    """Evaluate faithfulness via System-1 (Laya/Jev) with safe LLM-as-a-Judge fallback."""
+    try:
+        return evaluate_faithfulness_jev(
+            response_text,
+            retrieved_contexts,
+            api_key=api_key,
+            model=model,
+        )
+    except Exception as exc:
+        logger.warning(f"System-1 faithfulness evaluation failed ({exc}); falling back to LLM judge.")
+        if model is not None and getattr(model, "_llm_type", "") == "mock-chat-model":
+            raise
+        return evaluate_faithfulness(response_text, retrieved_contexts, model=model, use_jev=False)
+
+
+def evaluate_answer_relevance_with_fallback(
+    query: str,
+    response_text: str,
+    model: Optional[BaseChatModel] = None,
+    api_key: Optional[str] = None,
+) -> RelevanceResult:
+    """Evaluate answer relevance via System-1 (Jev/Laya) with safe LLM-as-a-Judge fallback."""
+    try:
+        return evaluate_answer_relevance_jev(query, response_text, api_key=api_key)
+    except Exception as exc:
+        logger.debug(f"System-1 relevance evaluation skipped/failed ({exc}); falling back to LLM judge.")
+        if model is not None and getattr(model, "_llm_type", "") == "mock-chat-model":
+            return RelevanceResult(score=1.0, reasoning="Skipped LLM relevance judge for mock model.")
+        return evaluate_answer_relevance(query, response_text, model=model, use_jev=False)

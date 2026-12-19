@@ -1,7 +1,3 @@
-import pytest
-from typing import Any, Dict
-
-
 def test_skill_registry_discovery():
     """Verify SkillRegistry discovers all 4 modular skills from disk."""
     from src.skills.registry import SkillRegistry

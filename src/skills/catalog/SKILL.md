@@ -27,21 +27,23 @@ The table `catalog` is registered directly from `data/catalog.csv`:
 
 | Column | Type | Description |
 | :--- | :--- | :--- |
-| `name` | VARCHAR | Canonical short title or internal document identifier |
+| `document_name` | VARCHAR | Canonical short title or internal document identifier (e.g. `IRP 5`) |
 | `title` | VARCHAR | Full formal paper title |
 | `author` | VARCHAR | Author list or primary research group |
 | `year` | INTEGER | Year of publication (e.g. 2020, 2023, 2024) |
-| `doc_type` | VARCHAR | Publication type (e.g. `journal`, `conference`, `arxiv`) |
-| `source_url` | VARCHAR | Ground-truth verbatim URL (e.g. `https://arxiv.org/abs/...`) |
+| `publisher` | VARCHAR | Publisher or institution (e.g. `INCEIF`, `arXiv`) |
+| `document_type` | VARCHAR | Publication type (e.g. `Research Paper`, `Book`, `Bulletin`) |
+| `source_url` | VARCHAR | Ground-truth verbatim URL (e.g. `https://ifikr.my/resources/...`) |
 
 ## 4. Invariant Operational Protocols
-1. **Case-Insensitive Substring Matching**: Always search both `title` and `name` using `LOWER(...) LIKE '%keyword%'`.
+1. **Case-Insensitive Substring Matching**: Always search both `title` and `document_name` using `LOWER(...) LIKE '%keyword%'`.
    ```sql
-   SELECT name, title, author, year, source_url 
+   SELECT document_name, title, author, year, source_url 
    FROM catalog 
-   WHERE LOWER(title) LIKE '%toolformer%' OR LOWER(name) LIKE '%toolformer%';
+   WHERE LOWER(title) LIKE '%toolformer%' OR LOWER(document_name) LIKE '%toolformer%';
    ```
 2. **Pure Count Queries**: When answering pure counts (e.g., "How many papers on Waqf in 2020?"), call `catalog_query` ONLY.
    - ⚡ **LATENCY GUARD**: Never call `knowledge_retriever` for count inquiries.
    - Return the direct number. If 0, state 0 explicitly without fabricating titles.
 3. **Verbatim URLs**: Every citation in the final response must include the verbatim `source_url` obtained from this catalog.
+4. **Self-Healing SQL Recovery**: `catalog_query` automatically repairs common table/column alias mistakes (e.g. `papers` → `catalog`, `authors` → `author`). If a query still fails, read the returned `SELF-HEALING HINT` schema and retry once with valid column names.

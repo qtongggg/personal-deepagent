@@ -1,7 +1,6 @@
 import json
 from unittest.mock import MagicMock, patch
-import pytest
-from src.skills.retriever_skill import _rerank_with_jev, retrieve_knowledge_chunks
+from src.skills.retriever_skill import _rerank_with_jev
 
 
 def test_rerank_with_jev_choice_rubric_and_noise_pruning():

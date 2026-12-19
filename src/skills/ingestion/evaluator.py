@@ -2,7 +2,6 @@ import json
 import logging
 import os
 import re
-import urllib.request
 import uuid
 from typing import Any, Dict, List, Optional
 import chromadb
@@ -279,7 +278,7 @@ def evaluate_chunks(
                 })
 
         # Calculate section-level success rate
-        for chunk_id, (chunk, probes) in chunk_probes_map.items():
+        for _chunk_id, (chunk, probes) in chunk_probes_map.items():
             if probes:
                 chunk_misses = sum(
                     1 for p in probes

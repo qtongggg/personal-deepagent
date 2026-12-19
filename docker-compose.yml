@@ -1,0 +1,20 @@
+services:
+  deepagent-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/qtongggg/personal-deepagent:latest
+    container_name: personal-deepagent
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      PORT: "8000"
+      CHROMA_PERSIST_DIR: /app/.chroma
+      AGENT_TRACE_LOG_PATH: /app/logs/agent_runs.jsonl
+    volumes:
+      - ./.chroma:/app/.chroma
+      - ./logs:/app/logs
+      - ./data:/app/data
