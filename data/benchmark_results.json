@@ -39,6 +39,43 @@
           "type": "generation",
           "action": "LLM.invoke(stuffed_prompt) -> 251 tokens",
           "detail": "Model answered that tools were described in Section 4 (not Section 3) because it lacked the Section 3 chunk."
+        },
+        {
+          "step": 4,
+          "name": "parallel_eval",
+          "title": "🧪 Parallel System-1 Faithfulness Audit",
+          "type": "eval",
+          "action": "evaluate_faithfulness_jev(claims=3, engine='laya_local')",
+          "detail": "Checked 3 atomic claims concurrently (2/3 substantiated).",
+          "observation": "Detected 1 unsupported/contradicted claim regarding Section 3 vs Section 4 — Naive RAG has no self-healing loop."
+        }
+      ],
+      "faithfulness_score": 0.667,
+      "decision_engine": "laya_local",
+      "decision_elapsed_ms": 28.4,
+      "self_healing_applied": false,
+      "verified_by_decision_engine": false,
+      "claim_verifications": [
+        {
+          "statement": "External tools Toolformer learns to call are described in Section 4 (not Section 3).",
+          "supported": false,
+          "category": "direct_contradiction",
+          "confidence": 0.14,
+          "reason": "laya_local confidence: 14.0% [direct_contradiction]"
+        },
+        {
+          "statement": "Toolformer explores five tools: QA, Wikipedia search, calculator, calendar, and machine translation.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.96,
+          "reason": "laya_local confidence: 96.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Calculator supports four basic arithmetic operations rounded to two decimal places.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.92,
+          "reason": "laya_local confidence: 92.0% [fully_substantiated]"
         }
       ]
     },
@@ -94,6 +131,49 @@
           "type": "synthesis",
           "action": "build_final_response() -> 1,045 tokens",
           "detail": "Generated verified 5-tool comparative table with 100% cited provenance."
+        },
+        {
+          "step": 6,
+          "name": "parallel_eval",
+          "title": "\ud83e\uddea Parallel System-1 Eval & Closed-Loop Verification",
+          "type": "eval",
+          "action": "evaluate_faithfulness_jev(claims=4, engine='laya_local')",
+          "detail": "Faithfulness: 100.0%. All 4/4 atomic claims verified clean in a single concurrent pass."
+        }
+      ],
+      "faithfulness_score": 1.0,
+      "decision_engine": "laya_local",
+      "decision_elapsed_ms": 31.2,
+      "self_healing_applied": false,
+      "verified_by_decision_engine": true,
+      "claim_verifications": [
+        {
+          "statement": "Section 3 and Section 4 define five tools: QA (Atlas), Calculator, Wikipedia Search, Calendar, and Machine Translation.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.98,
+          "reason": "laya_local confidence: 98.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Wikipedia Search is used in 99.3% of QA examples in Table 5, and Machine Translation in 63.8%-94.9% on MLQA.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.95,
+          "reason": "laya_local confidence: 95.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Section 3 specifies three constraints: text-representable I/O, human demonstrations, and cheap execution at scale.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.96,
+          "reason": "laya_local confidence: 96.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Section 4.4 finds tool-use ability emerges around 775M parameters in the GPT-2 scaling analysis.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.94,
+          "reason": "laya_local confidence: 94.0% [fully_substantiated]"
         }
       ]
     },
@@ -140,6 +220,43 @@
           "type": "generation",
           "action": "LLM.invoke(prompt) -> 610 tokens",
           "detail": "LLM explicitly stated: 'no information about Reflexion, so a true comparison is not possible from this context.'"
+        },
+        {
+          "step": 4,
+          "name": "parallel_eval",
+          "title": "🧪 Parallel System-1 Faithfulness Audit",
+          "type": "eval",
+          "action": "evaluate_faithfulness_jev(claims=3, engine='laya_local')",
+          "detail": "Checked 3 claims concurrently (2/3 supported); missing Reflexion evidence flagged.",
+          "observation": "Incomplete cross-paper coverage: Reflexion claims unverified due to candidate crowding."
+        }
+      ],
+      "faithfulness_score": 0.667,
+      "decision_engine": "laya_local",
+      "decision_elapsed_ms": 29.1,
+      "self_healing_applied": false,
+      "verified_by_decision_engine": false,
+      "claim_verifications": [
+        {
+          "statement": "ReAct interleaves sparse verbal reasoning traces with environment actions in a closed loop.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.95,
+          "reason": "laya_local confidence: 95.0% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct achieved 71% average success rate on ALFWorld vs 45% for Act and 66.6 score / 40.0% SR on WebShop.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.93,
+          "reason": "laya_local confidence: 93.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Comparative Reflexion reasoning loop and benchmark evaluation against ReAct.",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.08,
+          "reason": "laya_local confidence: 8.0% [missing Reflexion chunks]"
         }
       ]
     },
@@ -195,6 +312,56 @@
           "type": "synthesis",
           "action": "build_final_response() -> 4,255 tokens",
           "detail": "Synthesized 11-dimension comparative matrix and benchmark score comparisons with 100% citation grounding."
+        },
+        {
+          "step": 6,
+          "name": "parallel_eval",
+          "title": "\ud83e\uddea Parallel System-1 Eval & Closed-Loop Verification",
+          "type": "eval",
+          "action": "evaluate_faithfulness_jev(claims=5, engine='laya_local')",
+          "detail": "Faithfulness: 100.0%. All 5/5 cross-paper claims verified clean across ReAct and Reflexion contexts."
+        }
+      ],
+      "faithfulness_score": 1.0,
+      "decision_engine": "laya_local",
+      "decision_elapsed_ms": 33.8,
+      "self_healing_applied": false,
+      "verified_by_decision_engine": true,
+      "claim_verifications": [
+        {
+          "statement": "ReAct operates within a single trial (intra-episode), while Reflexion optimizes across trials via episodic self-reflection.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.97,
+          "reason": "laya_local confidence: 97.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Reflexion wraps ReAct as its Actor on ALFWorld and HotpotQA and bounds long-term reflections to 1-3 experiences.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.94,
+          "reason": "laya_local confidence: 94.0% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct achieved 71% on ALFWorld and 40.0% SR on WebShop, reducing HotpotQA hallucinations from 56% (CoT) to 0%.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.96,
+          "reason": "laya_local confidence: 96.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Reflexion achieved +22% absolute on ALFWorld (130/134), +20% on HotpotQA, and 91.0 pass@1 on HumanEval Python.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.95,
+          "reason": "laya_local confidence: 95.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Reflexion regressed to 77.1 vs GPT-4 80.1 on MBPP Python due to 16.3% false-positive self-generated test suites.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.91,
+          "reason": "laya_local confidence: 91.0% [fully_substantiated]"
         }
       ]
     },

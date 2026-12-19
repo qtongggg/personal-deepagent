@@ -12,12 +12,9 @@ black-box library abstractions, and data payloads into a 4-part architectural te
 
 import ast
 import inspect
-import json
 import logging
-import os
 from pathlib import Path
-import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 from langchain_core.tools import tool
 
 logger = logging.getLogger(__name__)
@@ -84,13 +81,11 @@ def dissect_symbol(target: str, focus_aspect: Optional[str] = None) -> Dict[str,
         snippet = target.strip()
         docstring = "Raw provided snippet."
         file_path = "dynamic_input"
-        is_file = False
         lineno = 1
     else:
         snippet = found["source"]
         docstring = found["docstring"]
         file_path = found["file_path"]
-        is_file = found["is_file"]
         lineno = found.get("lineno", 1)
 
     # Extract internal calls & dependencies via AST

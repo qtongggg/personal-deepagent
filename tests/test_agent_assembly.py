@@ -1,4 +1,3 @@
-import pytest
 from src.utils.schemas import AgentResponse
 from tests.mock_model import MockChatModel
 
@@ -50,3 +49,47 @@ def test_agent_tools_and_prompt_sync():
     assert "code_dissector" in prompt
     assert "Protocol 5" in prompt or "PROTOCOL 5" in prompt
     assert "code_dissector" in SYSTEM_PROMPT
+
+
+def test_create_deep_research_agent_caches_live_models(monkeypatch):
+    """Verify compiled DeepAgent is cached for non-mock BaseChatModel and bypassed for MockChatModel."""
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    import src.agent as agent_mod
+
+    class DummyLiveModel(BaseChatModel):
+        model_name: str = "dummy-live-v1"
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok"))])
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        @property
+        def _llm_type(self) -> str:
+            return "dummy-live"
+
+    agent_mod.clear_agent_cache()
+    build_calls = []
+    orig_create = agent_mod.deepagents.create_deep_agent
+
+    def spy_create(*args, **kwargs):
+        build_calls.append(kwargs.get("model"))
+        return orig_create(*args, **kwargs)
+
+    monkeypatch.setattr(agent_mod.deepagents, "create_deep_agent", spy_create)
+
+    a1 = agent_mod.create_deep_research_agent(model=DummyLiveModel())
+    a2 = agent_mod.create_deep_research_agent(model=DummyLiveModel())
+    assert a1 is a2
+    assert len(build_calls) == 1
+
+    # MockChatModel must never share cache across instances
+    m1 = agent_mod.create_deep_research_agent(model=MockChatModel(responses=["1"]))
+    m2 = agent_mod.create_deep_research_agent(model=MockChatModel(responses=["2"]))
+    assert m1 is not m2
+    assert len(build_calls) == 3
+
+    agent_mod.clear_agent_cache()

@@ -43,15 +43,15 @@
     /* Header */
     .header {
       border-bottom: 2px solid #881337;
-      padding-bottom: 9px;
-      margin-bottom: 9px;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-end;
     }
 
     .header-left {
-      flex: 1;
+      flex-shrink: 0;
     }
 
     .name-title h1 {
@@ -72,36 +72,30 @@
     }
 
     .contact-info {
+      text-align: right;
       font-size: 8.5pt;
       color: #475569;
-      line-height: 1.45;
-      margin-top: 6px;
+      line-height: 1.48;
+      margin-left: 16px;
+    }
+
+    .contact-info > div {
+      white-space: nowrap;
     }
 
     .contact-info a {
-      color: #475569;
+      color: #881337;
       text-decoration: none;
+      font-weight: 500;
     }
 
     .contact-info a:hover {
-      color: #881337;
+      text-decoration: underline;
     }
 
     .contact-info .dot {
       color: #94a3b8;
       margin: 0 4px;
-    }
-
-    /* Photo: enlarged prominent size, no red border, subtle shadow */
-    .header-photo {
-      width: 114px;
-      height: 128px;
-      object-fit: cover;
-      border-radius: 9px;
-      border: none;
-      margin-left: 18px;
-      flex-shrink: 0;
-      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
     }
 
     /* Section Headers */
@@ -217,10 +211,10 @@
     .bullets li {
       position: relative;
       padding-left: 12px;
-      margin-bottom: 2.2px;
+      margin-bottom: 4.5px;
       color: #334155;
       font-size: 8.95pt;
-      line-height: 1.38;
+      line-height: 1.44;
       text-align: justify;
     }
 
@@ -246,13 +240,13 @@
     .skills-grid {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 6.5px;
     }
 
     .skill-row {
       display: flex;
       font-size: 8.85pt;
-      line-height: 1.37;
+      line-height: 1.45;
     }
 
     .skill-label {
@@ -271,33 +265,32 @@
 <body>
 
   <!-- ============================================================ -->
-  <!-- PAGE 1: HEADER (WITH ENLARGED PHOTO), SUMMARY, SKILLS, EXP   -->
+  <!-- PAGE 1: HEADER, SUMMARY, SKILLS, EXPERIENCE                  -->
   <!-- ============================================================ -->
   <div class="resume-page" id="page-1">
 
-    <!-- HEADER WITH TOP-RIGHT PHOTO (ENLARGED, NO RED BORDER) -->
+    <!-- HEADER -->
     <header class="header">
       <div class="header-left">
         <div class="name-title">
           <h1>MAH QING TONG</h1>
           <div class="title">LLM ENGINEER | AI ENGINEER</div>
         </div>
-        <div class="contact-info">
-          <div>
-            <span>Subang Jaya, Selangor, Malaysia</span>
-            <span class="dot">•</span>
-            <span>016-396 0009</span>
-            <span class="dot">•</span>
-            <a href="mailto:smartqingtong@gmail.com">smartqingtong@gmail.com</a>
-          </div>
-          <div>
-            <a href="https://www.linkedin.com/in/qing-tong-mah-611a18276">linkedin.com/in/qing-tong-mah-611a18276</a>
-            <span class="dot">•</span>
-            <a href="https://github.com/qtongggg">github.com/qtongggg</a>
-          </div>
+      </div>
+      <div class="contact-info">
+        <div>
+          <span>Subang Jaya, Selangor, Malaysia</span>
+          <span class="dot">•</span>
+          <span>016-396 0009</span>
+          <span class="dot">•</span>
+          <a href="mailto:smartqingtong@gmail.com">smartqingtong@gmail.com</a>
+        </div>
+        <div>
+          <a href="https://www.linkedin.com/in/qing-tong-mah-611a18276">linkedin.com/in/qing-tong-mah-611a18276</a>
+          <span class="dot">•</span>
+          <a href="https://github.com/qtongggg">github.com/qtongggg</a>
         </div>
       </div>
-      <img src="file:///c:/Users/User/Documents/antigravity/personal-deepagent/docs/profile_photo.jpg" class="header-photo" alt="Mah Qing Tong" />
     </header>
 
     <!-- PROFESSIONAL SUMMARY (WITH PIC & END-TO-END PROJECT RESPONSIBILITY) -->
@@ -307,7 +300,7 @@
         <span>Professional Summary</span>
       </div>
       <p class="summary-text">
-        <strong>Solutions-driven LLM Engineer at Zetrix AI</strong> with a Bachelor of Computer Science in Data Science from <strong>Monash University Malaysia</strong>. Proven track record in designing client-centric AI solutions, production Agentic RAG workflows, and modular Agent Skills (<code>SKILL.md</code> / MCP). Frequently serving as the Person-in-Charge (PIC) across key AI initiatives, adept at bridging business requirements with robust technical architecture to lead projects from initial scoping to production delivery. Proven expertise in hybrid dense/sparse retrieval, cross-encoder reranking, and full-stack backend development for robust enterprise AI applications.
+        <strong>Solutions-driven LLM Engineer at Zetrix AI</strong> (BCompSc Data Science, <strong>Monash University Malaysia</strong>) owning the <strong>end-to-end AI engineering lifecycle</strong> from initial scoping and architecture to production delivery. Specializes in <strong>Self-Healing Agentic RAG</strong> (real-time claim verification, hybrid dense/sparse retrieval, decision reranking) and <strong>Google Antigravity / ready-to-use Agent Skills (<code>GEMINI.md</code>, <code>SKILL.md</code>, MCP)</strong> that automate the full delivery pipeline across JIRA ticket intake, trace debugging, automated QA gating, and production deployment, frequently serving as Person-in-Charge (PIC) bridging business requirements with reliable full-stack execution.
       </p>
     </section>
 
@@ -320,11 +313,11 @@
       <div class="skills-grid">
         <div class="skill-row">
           <span class="skill-label">LLM & Agentic Systems:</span>
-          <span class="skill-list">LangGraph, LangChain, Dify (Agent Workflows & Knowledge Bases), Model Context Protocol (MCP), Agent Skills (SKILL.md), Multi-Agent Orchestration, Human-in-the-Loop (HITL), Prompt Engineering</span>
+          <span class="skill-list">Google Antigravity (GEMINI.md, AGENTS.md, Ready-to-Use SKILL.md), LangGraph, LangChain, Dify (Agent Workflows & Knowledge Bases), Model Context Protocol (MCP), Agentic DevOps (JIRA, Dify, Playwright), Multi-Agent Orchestration, Human-in-the-Loop (HITL)</span>
         </div>
         <div class="skill-row">
           <span class="skill-label">RAG & Information Retrieval:</span>
-          <span class="skill-list">Hybrid Search, Dense & Sparse Retrieval (BM25), Qdrant, ChromaDB, Cross-Encoder Reranking, Multi-Hop Retrieval, Hierarchical Ingestion</span>
+          <span class="skill-list">Self-Healing RAG, Real-Time Reflection Loops, Non-Generative Verification Models (Laya ModernBERT / Jev), Hybrid Search, Dense & Sparse Retrieval (BM25), Qdrant, ChromaDB, Decision Rerankers, Multi-Hop Retrieval, Hierarchical Ingestion</span>
         </div>
         <div class="skill-row">
           <span class="skill-label">Programming & Backend:</span>
@@ -358,7 +351,7 @@
           <span class="item-date">JUN 2026 – PRESENT</span>
         </div>
         <ul class="bullets">
-          <li><strong>Enterprise AI Workflows & Automated QA Agent:</strong> Architected Dify-based AI workflows for enterprise SOP retrieval and developed an automated batch QA evaluation agent, slashing manual regression testing time by over 70% while guaranteeing multi-turn accuracy.</li>
+          <li><strong>End-to-End Antigravity DevOps & QA Skills (<code>SKILL.md</code>):</strong> Engineered a reusable, ready-to-use Google Antigravity <code>SKILL.md</code> harness (<code>jira-dify-debugger</code>, <code>dify-qa-evaluator</code>, <code>jira-ticket-logger</code>) automating the full JIRA-to-Dify lifecycle, from ticket intake and trace diagnosis to prompt, skill, and post-processing patching, <code>DEV</code> staging deployment, $0 local Laya/rubric QA gating, Playwright evidence capture, and human-approved <code>MAIN</code> promotion, slashing manual regression testing time by over 70%.</li>
           <li><strong>Section-Aware RAG Ingestion:</strong> Built automated preprocessing pipelines to convert unstructured PDF research into hierarchical Markdown before chunking, improving downstream retrieval recall by 28% in measured evaluations.</li>
           <li><strong>Agentic RAG & Deterministic Execution:</strong> Developed the i-FIKR Islamic knowledge agent over 870+ records, integrating vector search with custom Python and Pandas tools for accurate multi-criteria filtering and tally operations.</li>
           <li><strong>Multi-Hop Retrieval & Citation Grounding:</strong> Implemented a two-stage retrieval workflow combining catalog-level metadata grounding with targeted document retrieval, enabling cross-document comparisons with verifiable sub-chunk citations.</li>
@@ -401,23 +394,22 @@
       <!-- Project 1: Personal DeepAgent -->
       <div class="item avoid-break">
         <div class="item-header">
-          <span class="item-title">Personal DeepAgent — AI Agent System</span>
+          <span class="item-title">Personal DeepAgent: Self-Healing AI Agent System</span>
           <div class="item-tags">
             <span class="tag-item">LangGraph</span>
-            <span class="tag-item"><span class="tag-sep">•</span>Agent Skills</span>
-            <span class="tag-item"><span class="tag-sep">•</span>Hybrid RAG</span>
-            <span class="tag-item"><span class="tag-sep">•</span>Jev Decision Model</span>
+            <span class="tag-item"><span class="tag-sep">•</span>Self-Healing RAG</span>
+            <span class="tag-item"><span class="tag-sep">•</span>ModernBERT Verifier</span>
+            <span class="tag-item"><span class="tag-sep">•</span>Decision Reranker</span>
+            <span class="tag-item"><span class="tag-sep">•</span>AST Dissector</span>
             <span class="tag-item"><span class="tag-sep">•</span>FastAPI</span>
-            <span class="tag-item"><span class="tag-sep">•</span>DuckDB</span>
-            <span class="tag-item"><span class="tag-sep">•</span>FlashRank</span>
             <span class="tag-item"><span class="tag-sep">•</span>SSE</span>
           </div>
         </div>
         <ul class="bullets">
-          <li>Architected a <strong>multi-agent orchestration graph</strong> featuring <strong>dynamic planning</strong> with step-budget guardrails, a <strong>ReAct research agent</strong>, and modular sub-agent workers with isolated execution.</li>
-          <li>Implemented modular <strong>Agent Skills (<code>SKILL.md</code> / MCP)</strong> and two-stage <strong>hybrid retrieval</strong> combining dense vector embeddings with sparse BM25 indexing in <strong>DuckDB</strong> and <strong>FlashRank cross-encoder reranking</strong>.</li>
-          <li>Integrated the <strong>Jev non-generative decision model (TypeSafe AI)</strong> into a <strong>2-layer RAG evaluation harness</strong> for sub-500ms atomic claim verification, cutting evaluation costs by <strong>90%</strong> with zero output token fees.</li>
-          <li>Built an interactive web interface powered by an asynchronous <strong>FastAPI backend</strong> with <strong>Server-Sent Events (SSE) streaming</strong> and <strong>Human-in-the-Loop (HITL)</strong> approval workflows.</li>
+          <li>Architected a <strong>Self-Healing Agentic RAG System</strong> in LangGraph featuring a <strong>real-time closed-loop reflection engine</strong>; intercepts draft answers in-flight, verifies atomic claims against retrieved evidence using sub-40ms encoder-based verification models, and triggers dynamic reflection rewrites to eliminate hallucinations.</li>
+          <li>Integrated a hybrid <strong>Non-Generative Verification Engine</strong> (open-weight <strong>Laya ModernBERT</strong> local inference & <strong>Jev Cloud API</strong> fallback) executing non-generative boolean confidence and multi-class classifications, achieving sub-40ms verification with <strong>$0 output token fees</strong>.</li>
+          <li>Engineered an <strong>Antigravity-style Modular Skill-Driven Agent Harness</strong> with just-in-time <code>SKILL.md</code> discovery, active planning (<code>todo_write</code>), virtual scratchpad offloading, and an interactive <strong>AST Code Dissector</strong> for runtime state tracing and execution walkthroughs.</li>
+          <li>Implemented two-stage <strong>hybrid retrieval</strong> (ChromaDB + BM25) with a calibrated 3-way decision reranker, automated 2-layer evaluation (Layer 1 chunk integrity + Layer 2 faithfulness), and an asynchronous <strong>FastAPI + SSE</strong> web UI, backed by a 79-test suite.</li>
         </ul>
       </div>
 
@@ -490,7 +482,7 @@
         <span>Leadership & Honors</span>
       </div>
       <ul class="bullets">
-        <li><strong>President of Diabolo Society:</strong> Foon Yew High School (Jan 2019 – Dec 2021) — Directed society operations, organized performances, led weekly training programs, and coordinated major cultural events.</li>
+        <li><strong>President of Diabolo Society:</strong> Foon Yew High School (Jan 2019 – Dec 2021): Directed society operations, organized performances, led weekly training programs, and coordinated major cultural events.</li>
         <li><strong>Monash Coding League 2024:</strong> Competitive algorithmic programming challenge.</li>
         <li><strong>ExxonMobil DataWorks Challenge 2024:</strong> Data analytics and predictive modeling competition.</li>
         <li><strong>Leadership Champ by YCA:</strong> Youth leadership accreditation.</li>

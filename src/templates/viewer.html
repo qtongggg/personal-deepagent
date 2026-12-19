@@ -157,6 +157,9 @@
         <button id="tab-studio-btn" onclick="switchMainTab('studio')" class="px-3 py-1 rounded-md font-medium text-zinc-400 hover:text-zinc-200 flex items-center gap-1.5 transition">
           <span>📑 Knowledge Explorer</span>
         </button>
+        <button id="tab-tracker-btn" onclick="switchMainTab('tracker')" class="px-3 py-1 rounded-md font-medium text-zinc-400 hover:text-zinc-200 flex items-center gap-1.5 transition">
+          <span>📊 Query Tracker</span>
+        </button>
       </nav>
 
       <!-- Right Actions & Stats -->
@@ -213,13 +216,13 @@
           </button>
         </div>
         <div class="text-[11px] text-zinc-500 font-mono">
-          Parallel Hybrid Search • FlashRank Cross-Encoder
+          Parallel Hybrid Search • FlashRank • System-1 Claim Eval
         </div>
       </div>
 
       <!-- Compact 1-Line Execution Stepper -->
       <div id="arena-stepper" class="hidden pt-1.5 border-t border-zinc-800">
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-1.5 text-[11px] font-mono">
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-1.5 text-[11px] font-mono">
           <div id="step-planner" class="bg-zinc-800/60 border border-zinc-700/50 px-2 py-0.5 rounded flex items-center gap-1.5 text-zinc-400">
             <span class="step-icon">⏳</span> <span>1. To-Do Planner</span>
           </div>
@@ -231,6 +234,9 @@
           </div>
           <div id="step-scratchpad" class="bg-zinc-800/60 border border-zinc-700/50 px-2 py-0.5 rounded flex items-center gap-1.5 text-zinc-400">
             <span class="step-icon">⏳</span> <span>4. Synthesis</span>
+          </div>
+          <div id="step-eval" class="bg-zinc-800/60 border border-zinc-700/50 px-2 py-0.5 rounded flex items-center gap-1.5 text-zinc-400">
+            <span class="step-icon">⏳</span> <span>5. Parallel Eval &amp; Heal</span>
           </div>
         </div>
       </div>
@@ -245,7 +251,7 @@
         <div class="bg-zinc-900/80 border-b border-zinc-800 px-3.5 py-2 flex items-center justify-between">
           <div>
             <h3 class="font-semibold text-zinc-100 text-xs sm:text-sm">Approach A: Standard Naive RAG</h3>
-            <p class="text-[11px] text-zinc-500">Single vector search (top_k=5)</p>
+            <p class="text-[11px] text-zinc-500">Single vector search (top_k=5) + System-1 audit</p>
           </div>
           <span id="naive-status-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
             STANDBY
@@ -253,16 +259,23 @@
         </div>
 
         <!-- Telemetry Metrics Bar -->
-        <div class="bg-[#0c0c0e] border-b border-zinc-800/80 px-3.5 py-1.5 flex flex-wrap gap-3 text-[11px] font-mono text-zinc-400">
+        <div class="bg-[#0c0c0e] border-b border-zinc-800/80 px-3.5 py-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono text-zinc-400">
           <div><span>Latency:</span> <strong id="naive-stat-latency" class="text-zinc-400">-</strong></div>
           <div class="text-zinc-700">|</div>
           <div><span>Chunks:</span> <strong id="naive-stat-chunks" class="text-zinc-400">-</strong></div>
           <div class="text-zinc-700">|</div>
           <div><span>Tokens:</span> <strong id="naive-stat-tokens" class="text-zinc-400">-</strong></div>
+          <div class="text-zinc-700">|</div>
+          <div><span>Faithfulness:</span> <strong id="naive-stat-faithfulness" class="text-zinc-400">-</strong></div>
+          <div class="text-zinc-700">|</div>
+          <div><span>Engine:</span> <strong id="naive-stat-engine" class="text-zinc-400">-</strong></div>
         </div>
 
         <!-- Collapsible Thinking Process & Execution Procedure Drawer -->
         <div id="naive-trace-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
+
+        <!-- Collapsible Parallel Claim Audit Drawer -->
+        <div id="naive-claim-audit-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
 
         <!-- Output Content Box -->
         <div class="p-3.5 overflow-y-auto max-h-[580px] text-xs sm:text-sm prose-content leading-relaxed text-zinc-300" id="naive-output-box">
@@ -281,7 +294,7 @@
               <span>Approach B: Personal DeepAgent</span>
               <span class="text-[10px] bg-blue-950 text-blue-400 border border-blue-800/60 px-1.5 py-0.2 rounded font-mono">Parallel</span>
             </h3>
-            <p class="text-[11px] text-zinc-400">Hybrid Search + FlashRank Cross-Encoder Reranker</p>
+            <p class="text-[11px] text-zinc-400">Hybrid Search + FlashRank + Parallel System-1 Self-Healing</p>
           </div>
           <span id="deepagent-status-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
             STANDBY
@@ -289,16 +302,23 @@
         </div>
 
         <!-- Telemetry Metrics Bar -->
-        <div class="bg-[#0c0c0e] border-b border-zinc-800/80 px-3.5 py-1.5 flex flex-wrap gap-3 text-[11px] font-mono text-zinc-400">
+        <div class="bg-[#0c0c0e] border-b border-zinc-800/80 px-3.5 py-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono text-zinc-400">
           <div><span>Latency:</span> <strong id="deepagent-stat-latency" class="text-zinc-400">-</strong></div>
           <div class="text-zinc-700">|</div>
           <div><span>Chunks:</span> <strong id="deepagent-stat-chunks" class="text-zinc-400">-</strong></div>
           <div class="text-zinc-700">|</div>
           <div><span>Tokens:</span> <strong id="deepagent-stat-tokens" class="text-zinc-400">-</strong></div>
+          <div class="text-zinc-700">|</div>
+          <div><span>Faithfulness:</span> <strong id="deepagent-stat-faithfulness" class="text-zinc-400">-</strong></div>
+          <div class="text-zinc-700">|</div>
+          <div><span>Engine:</span> <strong id="deepagent-stat-engine" class="text-zinc-400">-</strong></div>
         </div>
 
         <!-- Collapsible Thinking Process & Execution Procedure Drawer -->
         <div id="deepagent-trace-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
+
+        <!-- Collapsible Parallel Claim Audit Drawer -->
+        <div id="deepagent-claim-audit-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
 
         <!-- Output Content Box -->
         <div class="p-3.5 overflow-y-auto max-h-[580px] text-xs sm:text-sm prose-content leading-relaxed text-zinc-100" id="deepagent-output-box">
@@ -402,6 +422,148 @@
     </section>
   </main>
 
+  <!-- ============================================================== -->
+  <!-- TAB 3: START-TO-END QUERY TRACKER (TIME & TOKENS)              -->
+  <!-- ============================================================== -->
+  <section id="view-tracker" class="hidden max-w-7xl mx-auto px-4 sm:px-6 py-4 w-full flex-1 flex flex-col space-y-4">
+    <div class="bg-zinc-900/60 border border-zinc-800 rounded-xl p-3 space-y-2">
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input
+          id="tracker-query-input"
+          type="text"
+          value="What external tools does Toolformer learn to call?"
+          placeholder="Ask a normal single query to track start-to-end latency and token usage..."
+          class="flex-1 bg-[#09090b] border border-zinc-700/80 text-zinc-100 rounded-lg px-3 py-1.5 text-xs sm:text-sm focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none transition placeholder:text-zinc-600"
+        />
+        <button
+          id="tracker-run-btn"
+          onclick="runTrackedQuery()"
+          class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-1.5 rounded-lg text-xs sm:text-sm transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+        >
+          <span id="tracker-btn-text">Run Tracked Query</span>
+        </button>
+        <button
+          onclick="loadTrackerTelemetry()"
+          class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 font-medium px-3 py-1.5 rounded-lg text-xs transition whitespace-nowrap"
+        >
+          Refresh Logs
+        </button>
+      </div>
+      <div class="text-[11px] text-zinc-500 font-mono">
+        Tracks total end-to-end time, stage breakdown, prompt/completion tokens, and recent runs across CLI, API, and Live Arena.
+      </div>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-zinc-900/50 border border-zinc-800 rounded-xl p-3">
+        <div class="text-[11px] text-zinc-500 font-mono">Selected Query Time</div>
+        <div id="tracker-stat-time" class="text-lg font-semibold text-white mt-0.5 font-mono">-</div>
+        <div id="tracker-stat-runid" class="text-[10px] text-zinc-500 font-mono mt-0.5 truncate">-</div>
+      </div>
+      <div class="bg-zinc-900/50 border border-zinc-800 rounded-xl p-3">
+        <div class="text-[11px] text-zinc-500 font-mono">Selected Query Tokens</div>
+        <div id="tracker-stat-tokens" class="text-lg font-semibold text-blue-300 mt-0.5 font-mono">-</div>
+        <div id="tracker-stat-token-split" class="text-[10px] text-zinc-400 font-mono mt-0.5">Prompt: - | Completion: -</div>
+      </div>
+      <div class="bg-zinc-900/50 border border-zinc-800 rounded-xl p-3">
+        <div class="text-[11px] text-zinc-500 font-mono">Logged Runs (Avg Time)</div>
+        <div id="tracker-stat-avg-time" class="text-lg font-semibold text-emerald-300 mt-0.5 font-mono">-</div>
+        <div id="tracker-stat-total-runs" class="text-[10px] text-zinc-400 font-mono mt-0.5">Total runs: 0</div>
+      </div>
+      <div class="bg-zinc-900/50 border border-zinc-800 rounded-xl p-3">
+        <div class="text-[11px] text-zinc-500 font-mono">Total Tokens Logged</div>
+        <div id="tracker-stat-total-tokens" class="text-lg font-semibold text-amber-300 mt-0.5 font-mono">-</div>
+        <div id="tracker-stat-avg-tokens" class="text-[10px] text-zinc-400 font-mono mt-0.5">Avg/run: -</div>
+      </div>
+    </div>
+
+    <!-- Harness Health Bar -->
+    <div id="tracker-harness-bar" class="bg-zinc-900/50 border border-zinc-800 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[11px] font-semibold text-zinc-300 uppercase tracking-wider mr-1">Harness Health</span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Open Tickets: <strong id="harness-open-tickets" class="text-amber-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Draft PRs Open: <strong id="harness-pr-open-tickets" class="text-blue-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Needs Human: <strong id="harness-needs-human-tickets" class="text-red-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Query Hints: <strong id="harness-query-hints" class="text-emerald-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Chunk Enrichments: <strong id="harness-chunk-enrichments" class="text-purple-300">0</strong>
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          Decisions: <strong id="harness-decisions" class="text-cyan-300">0</strong>
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="harness-qa-status" class="text-[11px] font-mono text-zinc-500"></span>
+        <button
+          id="harness-run-qa-btn"
+          onclick="runQaAudit()"
+          class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1 rounded-lg text-xs transition flex items-center gap-1.5 whitespace-nowrap"
+        >
+          <span id="harness-qa-btn-text">Run QA Audit</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Stage Breakdown + Response Preview -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+      <div class="bg-zinc-900/40 border border-zinc-800 rounded-xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold text-zinc-200">Stage-by-Stage Time Breakdown</h3>
+          <span id="tracker-selected-query" class="text-[11px] font-mono text-zinc-500 truncate max-w-[260px]">Select or run a query</span>
+        </div>
+        <div id="tracker-stages-container" class="space-y-2 text-xs font-mono text-zinc-400">
+          <div class="text-zinc-500 text-xs">No stage timings selected yet.</div>
+        </div>
+      </div>
+
+      <div class="bg-zinc-900/40 border border-zinc-800 rounded-xl p-3.5 flex flex-col">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-semibold text-zinc-200">Normal Query Output</h3>
+          <span id="tracker-faith-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">STANDBY</span>
+        </div>
+        <div id="tracker-output-box" class="text-xs prose-content text-zinc-300 overflow-y-auto max-h-56">
+          <p class="text-zinc-500">Run a tracked query above to see the full answer alongside start-to-end time and token usage.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recent Query History Table -->
+    <div class="bg-zinc-900/40 border border-zinc-800 rounded-xl overflow-hidden">
+      <div class="px-3.5 py-2 border-b border-zinc-800 bg-zinc-900/70 flex items-center justify-between">
+        <h3 class="text-xs font-semibold text-zinc-200">Recent Query History (Click a Row to Inspect Stages)</h3>
+        <span class="text-[11px] font-mono text-zinc-500">logs/agent_runs.jsonl</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-[11px] font-mono">
+          <thead class="bg-[#0c0c0e] text-zinc-400 border-b border-zinc-800">
+            <tr>
+              <th class="px-3 py-2">Source</th>
+              <th class="px-3 py-2">Query</th>
+              <th class="px-3 py-2 text-right">Time</th>
+              <th class="px-3 py-2 text-right">Prompt</th>
+              <th class="px-3 py-2 text-right">Completion</th>
+              <th class="px-3 py-2 text-right">Total Tokens</th>
+              <th class="px-3 py-2 text-right">Faithfulness</th>
+              <th class="px-3 py-2 text-right">Status</th>
+            </tr>
+          </thead>
+          <tbody id="tracker-history-body" class="divide-y divide-zinc-800/70 text-zinc-300">
+            <tr><td colspan="8" class="px-3 py-4 text-center text-zinc-500">Loading tracking logs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <!-- Ingest Paper Modal -->
   <div id="ingest-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
     <div class="bg-zinc-900 rounded-xl shadow-xl max-w-lg w-full p-5 space-y-3.5 border border-zinc-800 text-zinc-200">
@@ -440,23 +602,35 @@
     let CURRENT_CHUNKS = [];
     let SELECTED_DOC_NAME = null;
 
+    let TRACKER_RECENT_RUNS = [];
+
     // --- Tab Switching ---
     function switchMainTab(tab) {
-      const arenaTab = document.getElementById("view-arena");
-      const studioTab = document.getElementById("view-studio");
-      const arenaBtn = document.getElementById("tab-arena-btn");
-      const studioBtn = document.getElementById("tab-studio-btn");
+      const views = {
+        arena: document.getElementById("view-arena"),
+        studio: document.getElementById("view-studio"),
+        tracker: document.getElementById("view-tracker"),
+      };
+      const btns = {
+        arena: document.getElementById("tab-arena-btn"),
+        studio: document.getElementById("tab-studio-btn"),
+        tracker: document.getElementById("tab-tracker-btn"),
+      };
+      const activeCls = "px-3 py-1 rounded-md font-medium bg-zinc-800 text-white shadow-sm flex items-center gap-1.5 transition";
+      const idleCls = "px-3 py-1 rounded-md font-medium text-zinc-400 hover:text-zinc-200 flex items-center gap-1.5 transition";
 
-      if (tab === "arena") {
-        arenaTab.classList.remove("hidden");
-        studioTab.classList.add("hidden");
-        arenaBtn.className = "px-3 py-1 rounded-md font-medium bg-zinc-800 text-white shadow-sm flex items-center gap-1.5 transition";
-        studioBtn.className = "px-3 py-1 rounded-md font-medium text-zinc-400 hover:text-zinc-200 flex items-center gap-1.5 transition";
-      } else {
-        arenaTab.classList.add("hidden");
-        studioTab.classList.remove("hidden");
-        studioBtn.className = "px-3 py-1 rounded-md font-medium bg-zinc-800 text-white shadow-sm flex items-center gap-1.5 transition";
-        arenaBtn.className = "px-3 py-1 rounded-md font-medium text-zinc-400 hover:text-zinc-200 flex items-center gap-1.5 transition";
+      Object.keys(views).forEach(k => {
+        if (!views[k] || !btns[k]) return;
+        if (k === tab) {
+          views[k].classList.remove("hidden");
+          btns[k].className = activeCls;
+        } else {
+          views[k].classList.add("hidden");
+          btns[k].className = idleCls;
+        }
+      });
+      if (tab === "tracker") {
+        loadTrackerTelemetry();
       }
     }
 
@@ -485,7 +659,7 @@
       runBtn.disabled = true;
       stepper.classList.remove("hidden");
 
-      // Hide and clear previous procedural traces
+      // Hide and clear previous procedural traces and claim audits
       const naiveTraceEl = document.getElementById("naive-trace-container");
       if (naiveTraceEl) {
         naiveTraceEl.classList.add("hidden");
@@ -496,18 +670,45 @@
         deepTraceEl.classList.add("hidden");
         deepTraceEl.innerHTML = "";
       }
+      const naiveAuditEl = document.getElementById("naive-claim-audit-container");
+      if (naiveAuditEl) {
+        naiveAuditEl.classList.add("hidden");
+        naiveAuditEl.innerHTML = "";
+      }
+      const deepAuditEl = document.getElementById("deepagent-claim-audit-container");
+      if (deepAuditEl) {
+        deepAuditEl.classList.add("hidden");
+        deepAuditEl.innerHTML = "";
+      }
+
+      // Reset telemetry bars and set active running badges immediately
+      ["naive", "deepagent"].forEach(prefix => {
+        ["latency", "chunks", "tokens", "faithfulness", "engine"].forEach(metric => {
+          const el = document.getElementById(`${prefix}-stat-${metric}`);
+          if (el) {
+            el.innerText = "-";
+            el.className = "text-zinc-400";
+          }
+        });
+      });
+      const naiveBadge = document.getElementById("naive-status-badge");
+      naiveBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-blue-400 border border-blue-800/40 animate-pulse";
+      naiveBadge.innerText = "RUNNING ⚡";
+      const deepBadge = document.getElementById("deepagent-status-badge");
+      deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-zinc-800 text-emerald-400 border border-emerald-800/40 animate-pulse";
+      deepBadge.innerText = "THINKING ⚡";
 
       // Show clean generating / waiting state in both output boxes
       document.getElementById("naive-output-box").innerHTML = `
         <div class="h-44 flex flex-col items-center justify-center text-zinc-500 text-xs space-y-2.5">
           <svg class="w-5 h-5 animate-spin text-zinc-500" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-          <span class="font-mono text-zinc-400">Retrieving single-shot vector candidates...</span>
+          <span id="naive-live-status" class="font-mono text-zinc-400">Retrieving single-shot vector candidates...</span>
         </div>
       `;
       document.getElementById("deepagent-output-box").innerHTML = `
         <div class="h-44 flex flex-col items-center justify-center text-zinc-400 text-xs space-y-2.5">
           <svg class="w-5 h-5 animate-spin text-blue-500" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-          <span class="font-mono text-zinc-300">Running multi-hop planner & FlashRank reranker...</span>
+          <span id="deepagent-live-status" class="font-mono text-zinc-300">Running multi-hop planner &amp; System-1 parallel verification...</span>
         </div>
       `;
 
@@ -517,6 +718,7 @@
         { id: "step-sql", label: "2. DuckDB Check" },
         { id: "step-retrieval", label: "3. Hybrid Search" },
         { id: "step-scratchpad", label: "4. Synthesis" },
+        { id: "step-eval", label: "5. Parallel Eval & Heal" },
       ];
       stepIds.forEach(item => {
         const el = document.getElementById(item.id);
@@ -526,20 +728,83 @@
         }
       });
 
-      try {
-        const [fetchRes] = await Promise.all([
-          fetch("/api/arena", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ query: query, mode: "auto" }),
-          }),
-          // Minimum 1.6s delay so the user/viewer sees the pipeline stages working
-          new Promise(r => setTimeout(r, 1600))
-        ]);
-        const data = await fetchRes.json();
-        if (!fetchRes.ok) throw new Error(data.detail || "Arena execution failed");
+      const liveNaiveSteps = [];
+      const liveDeepSteps = [];
+      let completedData = null;
 
-        await renderArenaResults(data);
+      function handleLiveStep(side, stepObj) {
+        if (!stepObj) return;
+        if (side === "naive") {
+          liveNaiveSteps.push(stepObj);
+          renderExecutionSteps(liveNaiveSteps, naiveTraceEl, false);
+          const lbl = document.getElementById("naive-live-status");
+          if (lbl && stepObj.title) lbl.innerText = stepObj.title;
+        } else {
+          liveDeepSteps.push(stepObj);
+          renderExecutionSteps(liveDeepSteps, deepTraceEl, true);
+          const lbl = document.getElementById("deepagent-live-status");
+          if (lbl && stepObj.title) lbl.innerText = stepObj.title;
+
+          const stepName = stepObj.name || stepObj.type;
+          const stepMap = {
+            planner: ["step-planner", "1. To-Do Planner"],
+            sql: ["step-sql", "2. DuckDB Check"],
+            retriever: ["step-retrieval", "3. Hybrid Search"],
+            synthesis: ["step-scratchpad", "4. Synthesis"],
+            healing: ["step-eval", "5. Parallel Eval & Heal"],
+            parallel_eval: ["step-eval", "5. Parallel Eval & Heal"],
+          };
+          if (stepMap[stepName]) {
+            const label = stepName === "healing" ? "5. Self-Healing ↻" : stepMap[stepName][1];
+            setStepStatus(stepMap[stepName][0], true, label, "");
+          }
+        }
+      }
+
+      try {
+        const fetchRes = await fetch("/api/arena/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: query, mode: "auto" }),
+        });
+        if (!fetchRes.ok) {
+          let errMsg = "Arena execution failed";
+          try {
+            const errJson = await fetchRes.json();
+            errMsg = errJson.detail || errMsg;
+          } catch (_) {}
+          throw new Error(errMsg);
+        }
+
+        const reader = fetchRes.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith("data:")) continue;
+            const jsonStr = line.slice(5).trim();
+            if (!jsonStr) continue;
+            const payload = JSON.parse(jsonStr);
+            if (payload.event === "step") {
+              handleLiveStep(payload.side, payload.step);
+            } else if (payload.event === "complete") {
+              completedData = payload.data;
+            } else if (payload.event === "error") {
+              throw new Error(payload.detail || "Arena stream error");
+            }
+          }
+        }
+
+        if (!completedData) throw new Error("Arena stream ended without final result.");
+        await renderArenaResults(completedData);
       } catch (err) {
         alert("Arena error: " + err.message);
       } finally {
@@ -549,18 +814,21 @@
       }
     }
 
-    function updateStepperFromResults(deepSteps) {
+    function updateStepperFromResults(deepSteps, deepData) {
       const stepNames = (deepSteps || []).map(s => s.name || s.type);
-      
+      const deep = deepData || {};
+
       const hasPlanner = stepNames.includes("planner");
       const hasSql = stepNames.includes("sql");
       const hasRetriever = stepNames.includes("retriever");
       const hasSynthesis = stepNames.includes("synthesis") || (deepSteps && deepSteps.length > 0);
+      const hasEval = stepNames.includes("parallel_eval") || deep.faithfulness_score != null || Boolean(deep.verified_by_decision_engine) || Boolean(deep.self_healing_applied);
 
       setStepStatus("step-planner", hasPlanner, "1. To-Do Planner", "Direct");
       setStepStatus("step-sql", hasSql, "2. DuckDB Check", "Direct");
       setStepStatus("step-retrieval", hasRetriever, "3. Hybrid Search", "Retrieved");
       setStepStatus("step-scratchpad", hasSynthesis, "4. Synthesis", "Completed");
+      setStepStatus("step-eval", hasEval, deep.self_healing_applied ? "5. Self-Healed ↻" : "5. Parallel Eval & Heal", "Skipped");
     }
 
     function setStepStatus(stepId, executed, label, skippedReason) {
@@ -682,17 +950,266 @@
       `;
     }
 
+    function formatDecisionEngineLabel(engine, elapsedMs) {
+      if (!engine) return "-";
+      const map = {
+        laya_local: "Laya Local",
+        jev_cloud: "Jev Cloud",
+        llm_judge: "LLM Judge",
+      };
+      const base = map[engine] || engine;
+      if (elapsedMs != null && !Number.isNaN(Number(elapsedMs))) {
+        return `${base} (${Math.round(Number(elapsedMs))}ms)`;
+      }
+      return base;
+    }
+
+    function applyFaithfulnessTelemetry(elId, score, initialScore = null, selfHealed = false) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      if (score == null || Number.isNaN(Number(score))) {
+        el.innerText = "-";
+        el.className = "text-zinc-400";
+        return;
+      }
+      const pct = Math.round(Number(score) * 100);
+      if (selfHealed && initialScore != null && !Number.isNaN(Number(initialScore))) {
+        const beforePct = Math.round(Number(initialScore) * 100);
+        const delta = pct - beforePct;
+        const deltaStr = `${delta >= 0 ? "+" : ""}${delta}%`;
+        el.innerText = `${beforePct}% → ${pct}% (${deltaStr})`;
+      } else {
+        el.innerText = `${pct}%`;
+      }
+      if (pct >= 80) {
+        el.className = "text-emerald-400";
+      } else if (pct >= 50) {
+        el.className = "text-amber-400";
+      } else {
+        el.className = "text-red-400";
+      }
+    }
+
+    function formatHealingStrategyLabel(strategy) {
+      if (!strategy) return "Evidence-Grounded Rewrite";
+      const labels = {
+        evidence_grounded_rewrite: "Evidence-Grounded Rewrite",
+        crag_re_retrieve_and_rewrite: "CRAG Re-Retrieval + Rewrite",
+        relevance_rewrite: "Relevance Rewrite",
+        evidence_grounded_rewrite_partial_abstention: "Rewrite + Partial Abstention",
+        crag_re_retrieve_and_rewrite_partial_abstention: "CRAG Re-Retrieval + Partial Abstention",
+      };
+      return labels[strategy] || strategy.replace(/_/g, " ");
+    }
+
+    function renderSelfHealingDiffHtml(res, pct, total, supportedCount) {
+      if (!res || !res.self_healing_applied) return "";
+
+      const initialClaims = Array.isArray(res.initial_claim_verifications) ? res.initial_claim_verifications : [];
+      const caughtClaims = initialClaims.filter(c => !c.supported);
+      const hasBeforeScore = res.initial_faithfulness_score != null && !Number.isNaN(Number(res.initial_faithfulness_score));
+      const beforePct = hasBeforeScore ? Math.round(Number(res.initial_faithfulness_score) * 100) : null;
+      const delta = beforePct != null ? pct - beforePct : null;
+      const deltaStr = delta != null ? `${delta >= 0 ? "+" : ""}${delta}%` : "";
+      const strategyLabel = formatHealingStrategyLabel(res.healing_strategy);
+
+      const jumpBadge = beforePct != null
+        ? `<span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-blue-950/90 text-blue-200 border border-blue-700/60">
+             <span class="text-red-300">${beforePct}%</span>
+             <span class="text-zinc-400 mx-0.5">→</span>
+             <span class="text-emerald-300 font-semibold">${pct}%</span>
+             <span class="text-blue-300 ml-1">(${deltaStr})</span>
+           </span>`
+        : `<span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-blue-950/90 text-blue-300 border border-blue-800/60">${pct}% healed</span>`;
+
+      const caughtHtml = caughtClaims.length > 0
+        ? caughtClaims.map(c => {
+            const confText = c.confidence != null && !Number.isNaN(Number(c.confidence))
+              ? `${Math.round(Number(c.confidence) * 100)}% noul`
+              : "";
+            const cat = c.category || "unsupported_hallucination";
+            return `
+              <div class="p-2 rounded border border-red-900/50 bg-red-950/20 text-[11px] space-y-1">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-start gap-1.5 min-w-0">
+                    <span class="shrink-0">❌</span>
+                    <span class="text-red-200/90 line-through decoration-red-400/70 break-words">${escapeHtml(c.statement || "")}</span>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0 font-mono">
+                    ${confText ? `<span class="text-[10px] text-red-300">${confText}</span>` : ""}
+                    <span class="text-[10px] px-1.5 py-0.2 rounded border border-red-800/60 bg-red-950/60 text-red-300">${escapeHtml(cat)}</span>
+                  </div>
+                </div>
+                ${c.reason ? `<div class="text-[10px] text-zinc-400 font-mono pl-5">${escapeHtml(c.reason)}</div>` : ""}
+              </div>
+            `;
+          }).join("")
+        : `<div class="p-2 rounded border border-amber-900/40 bg-amber-950/20 text-[11px] text-amber-200/90 font-mono">
+             ${beforePct != null ? `Draft 1 scored ${beforePct}% faithfulness and triggered closed-loop self-healing.` : "Draft 1 flagged by System-1 evaluator and rewritten."}
+           </div>`;
+
+      const isPartialAbstain = String(res.healing_strategy || "").includes("partial_abstention");
+      const afterLabel = isPartialAbstain
+        ? "Rewritten strictly to verified evidence with explicit Verification Notice for unverified points."
+        : (total > 0
+            ? `Rewritten &amp; re-audited cleanly: ${supportedCount}/${total} claims substantiated (${pct}%).`
+            : `Rewritten &amp; re-audited cleanly (${pct}% faithfulness).`);
+
+      const caughtCountLabel = caughtClaims.length > 0
+        ? `${caughtClaims.length} caught &amp; fixed`
+        : "Rewritten";
+
+      return `
+        <details open class="group border rounded-lg border-blue-800/60 bg-blue-950/15 overflow-hidden">
+          <summary class="cursor-pointer px-3 py-1.5 flex items-center justify-between gap-2 text-xs font-medium text-blue-100 hover:text-white select-none transition bg-blue-950/40 hover:bg-blue-950/60">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-semibold flex items-center gap-1.5">
+                <span>🩹</span>
+                <span>What Self-Healing Caught &amp; Fixed</span>
+              </span>
+              ${jumpBadge}
+              <span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-900/80 text-zinc-300 border border-zinc-700/60">${escapeHtml(strategyLabel)}</span>
+            </div>
+            <div class="flex items-center gap-2 text-[11px] text-blue-300 font-mono shrink-0">
+              <span>${caughtCountLabel}</span>
+              <span class="group-open:hidden">▼</span>
+              <span class="hidden group-open:inline">▲</span>
+            </div>
+          </summary>
+          <div class="px-3 py-2.5 border-t border-blue-900/50 space-y-2">
+            <div>
+              <div class="text-[10px] font-mono uppercase tracking-wider text-red-300/90 mb-1">Before (Draft 1 — Flagged by System-1)</div>
+              <div class="space-y-1.5">${caughtHtml}</div>
+            </div>
+            <div class="p-2 rounded border ${isPartialAbstain ? "border-amber-800/50 bg-amber-950/20 text-amber-200" : "border-emerald-800/50 bg-emerald-950/20 text-emerald-200"} text-[11px] flex items-center gap-2">
+              <span>${isPartialAbstain ? "⚠️" : "✅"}</span>
+              <div>
+                <span class="font-mono uppercase text-[10px] mr-1.5 opacity-80">After:</span>
+                <span>${afterLabel}</span>
+              </div>
+            </div>
+          </div>
+        </details>
+      `;
+    }
+
+    function renderClaimAudit(resultObj, containerEl, isDeepAgent) {
+      if (!containerEl) return;
+      const res = resultObj || {};
+      const claims = Array.isArray(res.claim_verifications) ? res.claim_verifications : [];
+      const hasScore = res.faithfulness_score != null && !Number.isNaN(Number(res.faithfulness_score));
+
+      if (claims.length === 0 && !hasScore && !res.self_healing_applied) {
+        containerEl.classList.add("hidden");
+        containerEl.innerHTML = "";
+        return;
+      }
+
+      containerEl.classList.remove("hidden");
+      const total = claims.length;
+      const supportedCount = claims.filter(c => c.supported).length;
+      const pct = hasScore ? Math.round(Number(res.faithfulness_score) * 100) : (total > 0 ? Math.round((supportedCount / total) * 100) : 100);
+      const engineLabel = formatDecisionEngineLabel(res.decision_engine, res.decision_elapsed_ms);
+
+      const themeClass = isDeepAgent ? "border-emerald-900/50 bg-zinc-950/70" : "border-zinc-800 bg-zinc-950/70";
+      const countBadgeClass = pct >= 80
+        ? "bg-emerald-950/80 text-emerald-300 border border-emerald-800/60"
+        : pct >= 50
+          ? "bg-amber-950/80 text-amber-300 border border-amber-800/60"
+          : "bg-red-950/80 text-red-300 border border-red-800/60";
+
+      const hasInitialScore = res.initial_faithfulness_score != null && !Number.isNaN(Number(res.initial_faithfulness_score));
+      const healBadgeText = hasInitialScore
+        ? `SELF-HEALED ↻ (${Math.round(Number(res.initial_faithfulness_score) * 100)}% → ${pct}%)`
+        : "SELF-HEALED ↻";
+      const healBadge = res.self_healing_applied
+        ? `<span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-blue-950/90 text-blue-300 border border-blue-800/60">${healBadgeText}</span>`
+        : "";
+
+      const claimsHtml = claims.length > 0
+        ? claims.map(c => {
+            const ok = Boolean(c.supported);
+            const icon = ok ? "✅" : "❌";
+            const cat = c.category || (ok ? "fully_substantiated" : "unsupported_hallucination");
+            let catStyle = "bg-emerald-950/60 text-emerald-300 border-emerald-800/50";
+            if (!ok || cat === "direct_contradiction" || cat === "unsupported_hallucination") {
+              catStyle = "bg-red-950/60 text-red-300 border-red-800/50";
+            } else if (cat === "subtle_extrapolation") {
+              catStyle = "bg-amber-950/60 text-amber-300 border-amber-800/50";
+            }
+            const confText = c.confidence != null && !Number.isNaN(Number(c.confidence))
+              ? `${Math.round(Number(c.confidence) * 100)}%`
+              : "";
+
+            return `
+              <div class="flex items-start justify-between gap-2.5 p-2 rounded-md border border-zinc-800/80 bg-[#0c0c0e] text-[11px]">
+                <div class="flex items-start gap-2 min-w-0">
+                  <span class="shrink-0 mt-0.5">${icon}</span>
+                  <div class="min-w-0">
+                    <div class="text-zinc-200 leading-snug break-words">${escapeHtml(c.statement || "")}</div>
+                    ${c.reason ? `<div class="text-[10px] text-zinc-500 font-mono mt-0.5">${escapeHtml(c.reason)}</div>` : ""}
+                  </div>
+                </div>
+                <div class="flex flex-col items-end gap-1 shrink-0 font-mono">
+                  ${confText ? `<span class="text-[10px] text-zinc-300 font-semibold">${confText} noul</span>` : ""}
+                  <span class="text-[10px] px-1.5 py-0.2 rounded border ${catStyle}">${escapeHtml(cat)}</span>
+                </div>
+              </div>
+            `;
+          }).join("")
+        : `<div class="text-[11px] text-zinc-400 font-mono">Faithfulness score recorded (${pct}%) via ${escapeHtml(engineLabel)}.</div>`;
+
+      const summaryCount = total > 0 ? `${supportedCount}/${total} substantiated (${pct}%)` : `${pct}% faithfulness`;
+
+      const healingDiffHtml = renderSelfHealingDiffHtml(res, pct, total, supportedCount);
+
+      containerEl.innerHTML = `
+        <div class="space-y-2">
+          ${healingDiffHtml}
+          <details open class="group border rounded-lg ${themeClass} overflow-hidden">
+            <summary class="cursor-pointer px-3 py-1.5 flex items-center justify-between gap-2 text-xs font-medium text-zinc-200 hover:text-white select-none transition bg-zinc-900/60 hover:bg-zinc-800/60">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-semibold flex items-center gap-1.5">
+                  <span>🧪</span>
+                  <span>Parallel Claim Audit</span>
+                </span>
+                <span class="text-[10px] font-mono px-1.5 py-0.2 rounded ${countBadgeClass}">${summaryCount}</span>
+                ${healBadge}
+              </div>
+              <div class="flex items-center gap-2 text-[11px] text-zinc-400 font-mono shrink-0">
+                <span class="hidden sm:inline text-zinc-500">${escapeHtml(engineLabel)}</span>
+                <span class="group-open:hidden">Show claims ▼</span>
+                <span class="hidden group-open:inline">Hide claims ▲</span>
+              </div>
+            </summary>
+            <div class="px-3 py-2.5 border-t border-zinc-800/80 space-y-1.5">
+              ${claimsHtml}
+            </div>
+          </details>
+        </div>
+      `;
+    }
+
     async function renderArenaResults(data) {
       // 1. Prepare Telemetry
       const naive = data.naive_rag || {};
       document.getElementById("naive-stat-latency").innerText = naive.latency_seconds ? naive.latency_seconds.toFixed(2) + "s" : "-";
       document.getElementById("naive-stat-chunks").innerText = (naive.chunks_retrieved || 5) + " chunks";
       document.getElementById("naive-stat-tokens").innerText = (naive.total_tokens || 0).toLocaleString();
+      applyFaithfulnessTelemetry("naive-stat-faithfulness", naive.faithfulness_score);
+      document.getElementById("naive-stat-engine").innerText = formatDecisionEngineLabel(naive.decision_engine, naive.decision_elapsed_ms);
 
       const deep = data.deepagent || {};
       document.getElementById("deepagent-stat-latency").innerText = deep.latency_seconds ? deep.latency_seconds.toFixed(2) + "s" : "-";
       document.getElementById("deepagent-stat-chunks").innerText = (deep.chunks_retrieved || 32) + " (Top-4 Hybrid)";
       document.getElementById("deepagent-stat-tokens").innerText = (deep.total_tokens || 0).toLocaleString();
+      applyFaithfulnessTelemetry(
+        "deepagent-stat-faithfulness",
+        deep.faithfulness_score,
+        deep.initial_faithfulness_score,
+        Boolean(deep.self_healing_applied)
+      );
+      document.getElementById("deepagent-stat-engine").innerText = formatDecisionEngineLabel(deep.decision_engine, deep.decision_elapsed_ms);
 
       // Render Thinking Process & Execution Procedure Drawers
       const naiveSteps = naive.execution_steps || [];
@@ -700,8 +1217,12 @@
       renderExecutionSteps(naiveSteps, document.getElementById("naive-trace-container"), false);
       renderExecutionSteps(deepSteps, document.getElementById("deepagent-trace-container"), true);
 
+      // Render Parallel Claim Audit Drawers
+      renderClaimAudit(naive, document.getElementById("naive-claim-audit-container"), false);
+      renderClaimAudit(deep, document.getElementById("deepagent-claim-audit-container"), true);
+
       // Dynamically update top stepper to reflect actual pipeline path executed
-      updateStepperFromResults(deepSteps);
+      updateStepperFromResults(deepSteps, deep);
 
       // Set active streaming badges
       const naiveBadge = document.getElementById("naive-status-badge");
@@ -724,6 +1245,9 @@
         if (isFailed) {
           naiveBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-red-950/60 text-red-400 border border-red-800/50";
           naiveBadge.innerText = "FAILED ❌ (Missed Reflexion)";
+        } else if (naive.faithfulness_score != null && Number(naive.faithfulness_score) < 0.80) {
+          naiveBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-amber-950/60 text-amber-400 border border-amber-800/50";
+          naiveBadge.innerText = `UNGROUNDED ⚠️ (${Math.round(Number(naive.faithfulness_score) * 100)}%)`;
         } else {
           naiveBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-amber-950/60 text-amber-400 border border-amber-800/50";
           naiveBadge.innerText = "PARTIAL ⚠️";
@@ -734,11 +1258,307 @@
         const deepBox = document.getElementById("deepagent-output-box");
         await streamMarkdown(deepBox, deepText, 6, 20);
         
-        deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800/50";
-        deepBadge.innerText = "SUCCESS ✅ (Multi-Hop Grounded)";
+        if (deep.self_healing_applied) {
+          deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-blue-950/70 text-blue-300 border border-blue-700/60";
+          const hasJump = deep.initial_faithfulness_score != null && deep.faithfulness_score != null;
+          deepBadge.innerText = hasJump
+            ? `SELF-HEALED ✅ (${Math.round(Number(deep.initial_faithfulness_score) * 100)}% → ${Math.round(Number(deep.faithfulness_score) * 100)}%)`
+            : "SELF-HEALED ✅ (Verified)";
+        } else if (deep.verified_by_decision_engine) {
+          deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800/50";
+          deepBadge.innerText = "VERIFIED ✅ (System-1 Clean)";
+        } else {
+          deepBadge.className = "px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800/50";
+          deepBadge.innerText = "SUCCESS ✅ (Multi-Hop Grounded)";
+        }
       };
 
       await Promise.all([streamNaive(), streamDeep()]);
+      loadTrackerTelemetry();
+    }
+
+    // --- Query Tracker Logic ---
+    let TRACKER_SELECTED_RUN = null;
+    let TRACKER_SELECTED_STAGE_IDX = 0;
+
+    function selectTrackerStage(idx) {
+      TRACKER_SELECTED_STAGE_IDX = idx;
+      if (TRACKER_SELECTED_RUN) {
+        renderTrackerSelectedRun(TRACKER_SELECTED_RUN);
+      }
+    }
+
+    function renderTrackerSelectedRun(run) {
+      if (!run) return;
+      if (TRACKER_SELECTED_RUN !== run) {
+        TRACKER_SELECTED_RUN = run;
+        TRACKER_SELECTED_STAGE_IDX = 0;
+      }
+      const totalMs = Number(run.total_latency_ms || 0);
+      document.getElementById("tracker-stat-time").innerText = `${(totalMs / 1000).toFixed(2)}s (${Math.round(totalMs)}ms)`;
+      document.getElementById("tracker-stat-runid").innerText = run.run_id || "-";
+      document.getElementById("tracker-stat-tokens").innerText = Number(run.total_tokens || 0).toLocaleString();
+      document.getElementById("tracker-stat-token-split").innerText =
+        `Prompt: ${Number(run.prompt_tokens || 0).toLocaleString()} | Completion: ${Number(run.completion_tokens || 0).toLocaleString()}`;
+      document.getElementById("tracker-selected-query").innerText = run.query || "-";
+
+      const stagesEl = document.getElementById("tracker-stages-container");
+      const stages = Array.isArray(run.stage_timings) ? run.stage_timings : [];
+      if (stages.length === 0) {
+        stagesEl.innerHTML = `<div class="text-zinc-500 text-xs">No stage breakdown recorded for this entry.</div>`;
+        return;
+      }
+      const palette = [
+        { bar: "bg-sky-500 hover:bg-sky-400", dot: "bg-sky-500", text: "text-sky-300", label: "Setup" },
+        { bar: "bg-blue-500 hover:bg-blue-400", dot: "bg-blue-500", text: "text-blue-300", label: "Agent + Tools" },
+        { bar: "bg-emerald-500 hover:bg-emerald-400", dot: "bg-emerald-500", text: "text-emerald-300", label: "Eval + Heal" },
+        { bar: "bg-amber-500 hover:bg-amber-400", dot: "bg-amber-500", text: "text-amber-300", label: "Sanitize" },
+      ];
+      const sumMs = stages.reduce((acc, s) => acc + Number(s.elapsed_ms || 0), 0);
+      const denom = Math.max(totalMs, sumMs, 1);
+      const activeIdx = Math.min(TRACKER_SELECTED_STAGE_IDX, stages.length - 1);
+
+      const lineSegmentsHtml = stages.map((s, idx) => {
+        const ms = Number(s.elapsed_ms || 0);
+        const pct = Math.max(3, Math.round((ms / denom) * 100));
+        const col = palette[idx % palette.length];
+        const ring = idx === activeIdx ? "ring-2 ring-white/80 z-10" : "opacity-80";
+        return `<button type="button" onclick="selectTrackerStage(${idx})" title="${escapeHtml(s.stage)}: ${(ms / 1000).toFixed(2)}s" class="h-3 ${col.bar} ${ring} transition-all cursor-pointer first:rounded-l-full last:rounded-r-full" style="width: ${pct}%"></button>`;
+      }).join("");
+
+      const activeStage = stages[activeIdx];
+      const activeMs = Number(activeStage.elapsed_ms || 0);
+      const activePct = Math.round((activeMs / denom) * 100);
+      const activeCol = palette[activeIdx % palette.length];
+      const activeEvents = Array.isArray(activeStage.events) ? activeStage.events : [];
+
+      const eventsHtml = activeEvents.length > 0
+        ? activeEvents.map((ev, eIdx) => {
+            const isErr = ev.status && ev.status !== "ok";
+            const dotCls = isErr ? "bg-red-500" : "bg-emerald-500";
+            const fnCls = isErr ? "text-red-300" : "text-zinc-100";
+            const evMsVal = ev.elapsed_ms != null && !Number.isNaN(Number(ev.elapsed_ms)) ? Number(ev.elapsed_ms) : null;
+            const msLabel = evMsVal == null
+              ? ""
+              : (evMsVal >= 1000 ? `${(evMsVal / 1000).toFixed(2)}s (${Math.round(evMsVal)}ms)` : `${evMsVal.toFixed(evMsVal < 10 ? 1 : 0)}ms`);
+            const msBadge = msLabel
+              ? `<span class="text-[10px] text-blue-300 font-mono shrink-0">${msLabel}</span>`
+              : "";
+            const evTokTotal = ev.total_tokens != null && !Number.isNaN(Number(ev.total_tokens)) ? Number(ev.total_tokens) : null;
+            const evTokIn = ev.prompt_tokens != null && !Number.isNaN(Number(ev.prompt_tokens)) ? Number(ev.prompt_tokens) : 0;
+            const evTokOut = ev.completion_tokens != null && !Number.isNaN(Number(ev.completion_tokens)) ? Number(ev.completion_tokens) : 0;
+            const tokBadge = evTokTotal != null
+              ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-purple-950/60 border border-purple-800/60 text-purple-300 font-mono shrink-0">${evTokIn.toLocaleString()} in + ${evTokOut.toLocaleString()} out = ${evTokTotal.toLocaleString()} tok</span>`
+              : "";
+            const metaBadges = (tokBadge || msBadge)
+              ? `<div class="flex items-center gap-1.5 shrink-0">${tokBadge}${msBadge}</div>`
+              : "";
+            return `
+              <div class="flex items-start justify-between gap-2 px-2 py-1.5 rounded border border-zinc-800/80 bg-[#09090b] text-[11px]">
+                <div class="flex items-start gap-2 min-w-0">
+                  <span class="text-[10px] font-mono text-zinc-500 shrink-0 mt-0.5">${eIdx + 1}.</span>
+                  <span class="w-1.5 h-1.5 rounded-full ${dotCls} shrink-0 mt-1.5"></span>
+                  <div class="min-w-0">
+                    <div class="font-mono font-semibold ${fnCls} break-all">${escapeHtml(ev.fn || "step")}</div>
+                    ${ev.detail ? `<div class="text-[10px] text-zinc-400 font-mono break-words mt-0.5">${escapeHtml(ev.detail)}</div>` : ""}
+                  </div>
+                </div>
+                ${metaBadges}
+              </div>
+            `;
+          }).join("")
+        : `<div class="text-[11px] text-zinc-500 font-mono">No function-level log recorded for this stage.</div>`;
+
+      const listHtml = stages.map((s, idx) => {
+        const ms = Number(s.elapsed_ms || 0);
+        const pct = Math.max(1, Math.round((ms / denom) * 100));
+        const col = palette[idx % palette.length];
+        const isSel = idx === activeIdx;
+        const evCount = Array.isArray(s.events) ? s.events.length : 0;
+        const sTok = Number(s.total_tokens || 0);
+        const tokPill = sTok > 0
+          ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-purple-950/60 border border-purple-800/60 text-purple-300 font-mono">${sTok.toLocaleString()} tok</span>`
+          : "";
+        return `
+          <button type="button" onclick="selectTrackerStage(${idx})" class="w-full text-left px-2.5 py-1.5 rounded-lg border ${isSel ? "border-zinc-600 bg-zinc-800/80" : "border-zinc-800/80 bg-zinc-950/40 hover:bg-zinc-800/40"} flex items-center justify-between gap-2 transition cursor-pointer">
+            <span class="flex items-center gap-2 text-[11px]">
+              <span class="w-2 h-2 rounded-full ${col.dot}"></span>
+              <span class="${isSel ? "text-white font-semibold" : "text-zinc-300"}">${escapeHtml(s.stage)}</span>
+              ${evCount > 0 ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 font-mono">${evCount} fn</span>` : ""}
+              ${tokPill}
+            </span>
+            <span class="text-[11px] text-zinc-400 font-mono">${(ms / 1000).toFixed(2)}s (${Math.round(ms)}ms · ${pct}%)</span>
+          </button>
+        `;
+      }).join("");
+
+      const activeTokTotal = Number(activeStage.total_tokens || 0);
+      const activeTokIn = Number(activeStage.prompt_tokens || 0);
+      const activeTokOut = Number(activeStage.completion_tokens || 0);
+      const activeTokSummary = activeTokTotal > 0
+        ? ` · ${activeTokIn.toLocaleString()} in + ${activeTokOut.toLocaleString()} out (${activeTokTotal.toLocaleString()} tok)`
+        : "";
+
+      stagesEl.innerHTML = `
+        <div class="space-y-2.5">
+          <div>
+            <div class="flex justify-between text-[10px] font-mono text-zinc-500 mb-1">
+              <span>0.00s</span>
+              <span>Click any bar segment to inspect stage functions</span>
+              <span>${(totalMs / 1000).toFixed(2)}s</span>
+            </div>
+            <div class="w-full flex items-center gap-0.5 bg-zinc-950 p-0.5 rounded-full border border-zinc-800">${lineSegmentsHtml}</div>
+          </div>
+          <div class="p-2.5 rounded-lg border border-zinc-700/70 bg-[#0c0c0e] space-y-2">
+            <div class="flex items-center justify-between gap-2 text-[11px]">
+              <span class="flex items-center gap-2 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full ${activeCol.dot} shrink-0"></span>
+                <strong class="${activeCol.text}">${escapeHtml(activeStage.stage)}</strong>
+                ${activeStage.detail ? `<span class="text-zinc-500 truncate">(${escapeHtml(activeStage.detail)})</span>` : ""}
+              </span>
+              <span class="text-zinc-200 font-semibold font-mono shrink-0">${(activeMs / 1000).toFixed(2)}s · ${activePct}%${activeTokSummary}</span>
+            </div>
+            <div class="space-y-1 max-h-48 overflow-y-auto">${eventsHtml}</div>
+          </div>
+          <div class="space-y-1">${listHtml}</div>
+        </div>
+      `;
+    }
+
+    async function loadHarnessStatus() {
+      try {
+        const res = await fetch("/api/harness/status");
+        if (!res.ok) return;
+        const data = await res.json();
+        document.getElementById("harness-open-tickets").innerText = Number(data.open_tickets || 0).toLocaleString();
+        document.getElementById("harness-pr-open-tickets").innerText = Number(data.pr_open_tickets || 0).toLocaleString();
+        document.getElementById("harness-needs-human-tickets").innerText = Number(data.needs_human_tickets || 0).toLocaleString();
+        document.getElementById("harness-query-hints").innerText = Number(data.query_hints_count || 0).toLocaleString();
+        document.getElementById("harness-chunk-enrichments").innerText = Number(data.chunk_enrichments_count || 0).toLocaleString();
+        document.getElementById("harness-decisions").innerText = Number(data.decisions_count || 0).toLocaleString();
+      } catch (e) {
+        console.error("Failed to load harness status:", e);
+      }
+    }
+
+    async function runQaAudit() {
+      const btn = document.getElementById("harness-run-qa-btn");
+      const btnText = document.getElementById("harness-qa-btn-text");
+      const statusEl = document.getElementById("harness-qa-status");
+
+      btn.disabled = true;
+      btnText.innerText = "Auditing...";
+      statusEl.innerText = "Running QA audit...";
+
+      try {
+        const res = await fetch("/api/qa/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision_eval: false }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "QA audit failed");
+
+        const audited = Number(data.audited_runs || 0);
+        const created = Number(data.tickets_created || 0);
+        statusEl.innerText = `Audited ${audited} run(s), ${created} ticket(s)`;
+        await loadTrackerTelemetry();
+      } catch (err) {
+        statusEl.innerText = `QA error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        btnText.innerText = "Run QA Audit";
+      }
+    }
+
+    async function loadTrackerTelemetry() {
+      const harnessPromise = loadHarnessStatus();
+      try {
+        const res = await fetch("/api/telemetry?limit=15");
+        if (!res.ok) {
+          return;
+        }
+        const data = await res.json();
+        const totals = data.totals || {};
+        TRACKER_RECENT_RUNS = Array.isArray(data.recent_runs) ? data.recent_runs : [];
+
+        const avgMs = Number(totals.avg_latency_ms || 0);
+        document.getElementById("tracker-stat-avg-time").innerText = `${(avgMs / 1000).toFixed(2)}s`;
+        document.getElementById("tracker-stat-total-runs").innerText = `Total runs: ${Number(totals.total_runs || 0).toLocaleString()}`;
+        document.getElementById("tracker-stat-total-tokens").innerText = Number(totals.total_tokens || 0).toLocaleString();
+        document.getElementById("tracker-stat-avg-tokens").innerText = `Avg/run: ${Math.round(Number(totals.avg_tokens || 0)).toLocaleString()}`;
+
+        const tbody = document.getElementById("tracker-history-body");
+        if (TRACKER_RECENT_RUNS.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="8" class="px-3 py-4 text-center text-zinc-500">No tracked queries yet. Run a query above or in Live Arena.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = TRACKER_RECENT_RUNS.map((r, idx) => {
+          const faith = r.faithfulness_score != null ? `${Math.round(Number(r.faithfulness_score) * 100)}%` : "-";
+          const stCls = r.status === "pass" ? "text-emerald-400" : "text-amber-400";
+          return `
+            <tr onclick="renderTrackerSelectedRun(TRACKER_RECENT_RUNS[${idx}])" class="hover:bg-zinc-800/50 cursor-pointer transition">
+              <td class="px-3 py-2 text-zinc-400">${escapeHtml(r.source || "agent_turn")}</td>
+              <td class="px-3 py-2 max-w-xs truncate text-zinc-200">${escapeHtml(r.query || "")}</td>
+              <td class="px-3 py-2 text-right">${(Number(r.total_latency_ms || 0) / 1000).toFixed(2)}s</td>
+              <td class="px-3 py-2 text-right text-zinc-400">${Number(r.prompt_tokens || 0).toLocaleString()}</td>
+              <td class="px-3 py-2 text-right text-zinc-400">${Number(r.completion_tokens || 0).toLocaleString()}</td>
+              <td class="px-3 py-2 text-right font-semibold text-blue-300">${Number(r.total_tokens || 0).toLocaleString()}</td>
+              <td class="px-3 py-2 text-right">${faith}</td>
+              <td class="px-3 py-2 text-right ${stCls}">${escapeHtml(r.status || "-")}</td>
+            </tr>
+          `;
+        }).join("");
+
+        renderTrackerSelectedRun(TRACKER_RECENT_RUNS[0]);
+      } catch (e) {
+        console.error("Failed to load tracker telemetry:", e);
+      } finally {
+        await harnessPromise;
+      }
+    }
+
+    async function runTrackedQuery() {
+      const input = document.getElementById("tracker-query-input");
+      const query = (input.value || "").trim();
+      if (!query) return;
+      const btn = document.getElementById("tracker-run-btn");
+      const btnText = document.getElementById("tracker-btn-text");
+      const outBox = document.getElementById("tracker-output-box");
+      const badge = document.getElementById("tracker-faith-badge");
+
+      btn.disabled = true;
+      btnText.innerText = "Running...";
+      badge.innerText = "RUNNING ⚡";
+      outBox.innerHTML = `<div class="text-zinc-400 font-mono text-xs py-4">Executing query and tracking time &amp; tokens...</div>`;
+
+      try {
+        const res = await fetch("/api/query", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Query failed");
+
+        outBox.innerHTML = DOMPurify.sanitize(marked.parse(data.result || "No response."));
+        const faithPct = data.faithfulness_score != null ? `${Math.round(Number(data.faithfulness_score) * 100)}%` : "N/A";
+        badge.innerText = data.self_healing_applied ? `SELF-HEALED (${faithPct})` : `DONE (${faithPct})`;
+
+        if (data.tracking) {
+          renderTrackerSelectedRun({
+            ...data.tracking,
+            query,
+          });
+        }
+        await loadTrackerTelemetry();
+      } catch (err) {
+        badge.innerText = "ERROR";
+        outBox.innerHTML = `<div class="text-red-400 font-mono text-xs">${escapeHtml(err.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+        btnText.innerText = "Run Tracked Query";
+      }
     }
 
     // --- Studio Logic (Documents, Chunks, Search) ---

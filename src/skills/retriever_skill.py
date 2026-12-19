@@ -1,5 +1,5 @@
 import os
-import urllib.request
+import re
 from collections import defaultdict
 import json
 import logging
@@ -8,6 +8,7 @@ from langchain_core.tools import tool
 from rank_bm25 import BM25Okapi
 from flashrank import Ranker, RerankRequest
 from scripts.ingest import get_chroma_client
+from src.utils.kb_sync import apply_chunk_overlays, resolve_query_hint
 
 logger = logging.getLogger(__name__)
 
@@ -114,8 +115,12 @@ def _rerank_with_jev(
 
         questions[f"cand_{idx}"] = {
             "type": "choice",
-            "options": ["strong", "partial", "wrong"],
-            "instructions": f"How well does passage [{cid}] provide factual evidence to answer: '{query[:200]}'? 'strong': directly answers core question with facts/numbers; 'partial': related topic or background without specifics; 'wrong': irrelevant or incidental match."
+            "criteria": {
+                "strong": "Directly provides empirical evidence, benchmarks, or definitions answering the query.",
+                "partial": "Related topic or background without specific details.",
+                "wrong": "Irrelevant topic, distractor, or incidental match.",
+            },
+            "instructions": f"How well does passage [{cid}] provide factual evidence to answer: '{query[:200]}'?"
         }
 
     from src.utils.decision_engine import execute_decision
@@ -123,10 +128,11 @@ def _rerank_with_jev(
     state_text = "\n\n---\n\n".join(state_parts)[:30000]
     
     try:
+        default_engine = os.environ.get("DECISION_ENGINE") or "auto"
         decision_res = execute_decision(
             state=state_text,
             questions=questions,
-            prefer_engine=os.environ.get("RERANKER_DECISION_ENGINE", "auto"),
+            prefer_engine=os.environ.get("RERANKER_DECISION_ENGINE", default_engine),
             api_key=key
         )
         answers = decision_res.get("answers", {})
@@ -173,6 +179,7 @@ def _rerank_with_jev(
             for idx, c in enumerate(pool[:top_k]):
                 c_copy = dict(c)
                 c_copy["rerank_score"] = 0.35
+                c_copy["rerank_pruned_fallback"] = True
                 scored_candidates.append(c_copy)
 
         return scored_candidates[:top_k]
@@ -182,31 +189,31 @@ def _rerank_with_jev(
 
 
 
-def retrieve_knowledge_chunks(
+_CRAG_STOPWORDS = {
+    "what", "which", "where", "when", "who", "whom", "whose", "why", "how",
+    "does", "did", "do", "is", "are", "was", "were", "can", "could", "would",
+    "should", "explain", "compare", "between", "about", "regarding", "describe",
+    "the", "and", "for", "with", "from", "into", "that", "this", "these", "those",
+}
+
+
+def _reformulate_query_for_crag(query: str) -> str:
+    """Distill a verbose or multi-clause query into high-signal content keywords for corrective re-retrieval."""
+    tokens = re.findall(r"[A-Za-z0-9_-]{2,}", query)
+    keywords = [t for t in tokens if t.lower() not in _CRAG_STOPWORDS]
+    if not keywords:
+        return query.strip()
+    return " ".join(keywords[:10])
+
+
+def _stage1_hybrid_candidates(
+    collection: Any,
     query: str,
-    top_k: int = 4,
-    document_filter: Optional[str] = None,
-    collection_name: str = "document_knowledge",
-    reranker: Optional[str] = None,
+    candidate_k: int,
+    where_filter: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
-    """Retrieve document chunks using a two-stage Hybrid (Dense + BM25) + FlashRank Reranker pipeline."""
-    collection = _get_collection(collection_name)
-    total_count = collection.count()
-    if total_count == 0:
-        return []
-
-    resolved_doc = _resolve_document_name(document_filter) if document_filter else None
-    target_filter = resolved_doc or document_filter
-    where_filter = {"document_name": target_filter} if target_filter else None
-
-    # Candidate pool size for hybrid fusion (stage 1)
-    candidate_k = max(top_k * 3, 25)
-    candidate_k = min(candidate_k, total_count)
-
-    # -------------------------------------------------------------
-    # Stage 1A: Dense Vector Retrieval (ChromaDB)
-    # -------------------------------------------------------------
-    query_params = {
+    """Run Stage 1 Dense Chroma + Sparse BM25 + RRF fusion, filtering out quarantined chunks."""
+    query_params: Dict[str, Any] = {
         "query_texts": [query],
         "n_results": candidate_k,
     }
@@ -217,11 +224,7 @@ def retrieve_knowledge_chunks(
 
     # Resilient fallback: if where filter returned zero results, retry without filter
     if (not results or not results["documents"] or not results["documents"][0]) and where_filter:
-        fallback_params = {
-            "query_texts": [query],
-            "n_results": candidate_k,
-        }
-        results = collection.query(**fallback_params)
+        results = collection.query(query_texts=[query], n_results=candidate_k)
 
     dense_candidates: List[Dict[str, Any]] = []
     dense_id_ranks: Dict[str, int] = {}
@@ -233,6 +236,8 @@ def retrieve_knowledge_chunks(
 
         for rank, (doc, meta, cid, dist) in enumerate(zip(docs, metas, ids, distances)):
             meta = meta or {}
+            if meta.get("quarantined") is True:
+                continue
             chunk_obj = {
                 "chunk_id": meta.get("chunk_id", cid),
                 "document_name": meta.get("document_name", "Unknown"),
@@ -241,11 +246,9 @@ def retrieve_knowledge_chunks(
                 "distance": dist,
             }
             dense_candidates.append(chunk_obj)
-            dense_id_ranks[cid] = rank
+            dense_id_ranks[chunk_obj["chunk_id"]] = rank
 
-    # -------------------------------------------------------------
-    # Stage 1B: Sparse BM25 Retrieval (Exact Keyword Matching)
-    # -------------------------------------------------------------
+    # Stage 1B: Sparse BM25 Retrieval
     bm25_candidates: List[Dict[str, Any]] = []
     bm25_id_ranks: Dict[str, int] = {}
 
@@ -258,11 +261,20 @@ def retrieve_knowledge_chunks(
             all_chunks_data = collection.get()
 
         if all_chunks_data and all_chunks_data.get("documents"):
-            all_docs = all_chunks_data["documents"]
-            all_metas = all_chunks_data["metadatas"] or [{}] * len(all_docs)
-            all_ids = all_chunks_data["ids"]
+            all_docs_raw = all_chunks_data["documents"]
+            all_metas_raw = all_chunks_data["metadatas"] or [{}] * len(all_docs_raw)
+            all_ids_raw = all_chunks_data["ids"]
 
-            bm25_model = _get_bm25_for_data(all_chunks_data)
+            filtered_docs, filtered_metas, filtered_ids = [], [], []
+            for doc, meta, cid in zip(all_docs_raw, all_metas_raw, all_ids_raw):
+                m = meta or {}
+                if m.get("quarantined") is True:
+                    continue
+                filtered_docs.append(doc)
+                filtered_metas.append(m)
+                filtered_ids.append(cid)
+
+            bm25_model = _get_bm25_for_data({"documents": filtered_docs})
             if bm25_model:
                 query_tokens = query.lower().split()
                 if query_tokens:
@@ -274,24 +286,23 @@ def retrieve_knowledge_chunks(
                     )[:candidate_k]
 
                     for rank, idx in enumerate(ranked_indices):
-                        cid = all_ids[idx]
-                        meta = all_metas[idx] or {}
+                        cid = filtered_ids[idx]
+                        meta = filtered_metas[idx]
+                        chunk_id = meta.get("chunk_id", cid)
                         chunk_obj = {
-                            "chunk_id": meta.get("chunk_id", cid),
+                            "chunk_id": chunk_id,
                             "document_name": meta.get("document_name", "Unknown"),
                             "header_path": meta.get("header_path", "/"),
-                            "chunk_content": all_docs[idx],
+                            "chunk_content": filtered_docs[idx],
                             "distance": 0.0,
                             "bm25_score": float(bm25_scores[idx]),
                         }
                         bm25_candidates.append(chunk_obj)
-                        bm25_id_ranks[cid] = rank
+                        bm25_id_ranks[chunk_id] = rank
     except Exception as e:
         logger.warning(f"BM25 retrieval encountered exception, falling back to dense only: {e}")
 
-    # -------------------------------------------------------------
     # Stage 1C: Reciprocal Rank Fusion (RRF)
-    # -------------------------------------------------------------
     all_chunks_map: Dict[str, Dict[str, Any]] = {}
     for c in dense_candidates:
         all_chunks_map[c["chunk_id"]] = c
@@ -313,24 +324,27 @@ def retrieve_knowledge_chunks(
         reverse=True,
     )[:candidate_k]
 
-    fused_candidates = [all_chunks_map[cid] for cid in sorted_candidate_ids]
+    return [all_chunks_map[cid] for cid in sorted_candidate_ids]
 
-    if not fused_candidates:
+
+def _rerank_candidates(
+    query: str,
+    candidates: List[Dict[str, Any]],
+    top_k: int,
+    reranker: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Rerank stage-1 candidates with Jev/Laya System-1 or FlashRank cross-encoder."""
+    if not candidates:
         return []
 
-    # -------------------------------------------------------------
-    # Stage 2: Precision Reranking (Jev Decision Reranker with FlashRank Fallback)
-    # -------------------------------------------------------------
-    # Use Jev Decision Reranker if explicitly requested or enabled in environment
     should_use_jev = (reranker == "jev") or (reranker is None and os.environ.get("USE_JEV_RERANKER") == "1")
     if should_use_jev:
-        jev_reranked = _rerank_with_jev(query=query, candidates=fused_candidates, top_k=top_k)
+        jev_reranked = _rerank_with_jev(query=query, candidates=candidates, top_k=top_k)
         if jev_reranked is not None:
             return jev_reranked
 
-    # Fallback / Default: local FlashRank cross-encoder
     ranker = _get_ranker()
-    if ranker and len(fused_candidates) > 0:
+    if ranker and len(candidates) > 0:
         try:
             passages = [
                 {
@@ -338,7 +352,7 @@ def retrieve_knowledge_chunks(
                     "text": c["chunk_content"],
                     "meta": c,
                 }
-                for c in fused_candidates
+                for c in candidates
             ]
             rerank_request = RerankRequest(query=query, passages=passages)
             reranked_results = ranker.rerank(rerank_request)
@@ -353,7 +367,75 @@ def retrieve_knowledge_chunks(
         except Exception as e:
             logger.warning(f"FlashRank reranking failed, falling back to RRF candidates: {e}")
 
-    return fused_candidates[:top_k]
+    return candidates[:top_k]
+
+
+def retrieve_knowledge_chunks(
+    query: str,
+    top_k: int = 4,
+    document_filter: Optional[str] = None,
+    collection_name: str = "document_knowledge",
+    reranker: Optional[str] = None,
+    enable_crag: bool = True,
+) -> List[Dict[str, Any]]:
+    """Retrieve document chunks using Hybrid (Dense + BM25) + Reranker with Corrective RAG (CRAG) recovery."""
+    collection = _get_collection(collection_name)
+    total_count = collection.count()
+    if total_count == 0:
+        return []
+
+    resolved_doc = _resolve_document_name(document_filter) if document_filter else None
+    target_filter = resolved_doc or document_filter
+    where_filter = {"document_name": target_filter} if target_filter else None
+
+    candidate_k = max(top_k * 3, 25)
+    candidate_k = min(candidate_k, total_count)
+
+    hint = resolve_query_hint(query)
+    stage1_query = query
+    if hint and hint.rewritten_query.strip():
+        rewritten = hint.rewritten_query.strip()
+        if rewritten.lower() not in query.lower():
+            stage1_query = f"{query} {rewritten}".strip()
+
+    fused_candidates = _stage1_hybrid_candidates(collection, stage1_query, candidate_k, where_filter=where_filter)
+    if not fused_candidates:
+        return []
+
+    ranked = _rerank_candidates(query, fused_candidates, top_k=top_k, reranker=reranker)
+
+    # Corrective RAG (CRAG) pass: if all Jev candidates fell back after pruning or FlashRank confidence is poor
+    needs_crag = False
+    if enable_crag and ranked:
+        all_pruned_fallback = all(c.get("rerank_pruned_fallback") for c in ranked)
+        top_score = float(ranked[0].get("rerank_score", 1.0)) if "rerank_score" in ranked[0] else 1.0
+        if all_pruned_fallback or (top_score < 0.15 and len(query.split()) >= 3):
+            needs_crag = True
+
+    if needs_crag:
+        reformulated = _reformulate_query_for_crag(query)
+        retry_filter = None if where_filter else where_filter
+        if reformulated != query.strip() or where_filter is not None:
+            crag_candidates = _stage1_hybrid_candidates(
+                collection,
+                reformulated,
+                candidate_k,
+                where_filter=retry_filter if where_filter and all(c.get("rerank_pruned_fallback") for c in ranked) else where_filter,
+            )
+            seen_ids = {c["chunk_id"] for c in fused_candidates}
+            novel_candidates = [c for c in crag_candidates if c["chunk_id"] not in seen_ids]
+            if novel_candidates:
+                crag_ranked = _rerank_candidates(reformulated, novel_candidates, top_k=top_k, reranker=reranker)
+                for c in crag_ranked:
+                    c["crag_re_retrieved"] = True
+                merged: Dict[str, Dict[str, Any]] = {}
+                for c in ranked + crag_ranked:
+                    cid = c["chunk_id"]
+                    if cid not in merged or float(c.get("rerank_score", 0.0)) > float(merged[cid].get("rerank_score", 0.0)):
+                        merged[cid] = c
+                ranked = sorted(merged.values(), key=lambda x: float(x.get("rerank_score", 0.0)), reverse=True)[:top_k]
+
+    return apply_chunk_overlays(ranked, query, collection=collection)
 
 
 @tool("knowledge_retriever")

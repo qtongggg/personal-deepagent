@@ -1,26 +1,53 @@
 from collections import Counter
+from contextlib import asynccontextmanager
+import json
 import logging
 import os
+from pathlib import Path
+import queue
+import threading
+import time
 from typing import Any, Dict, List, Optional
 import urllib.error
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from src.utils.chroma import get_chroma_client
 from src.skills.catalog_skill import query_catalog_sql
 from src.skills.ingestion.pipeline import download_url_to_temp_file, ingest_pdf_document
 from src.skills.ingestion.schemas import IngestionReport
 from src.skills.retriever_skill import retrieve_knowledge_chunks
+from src.utils.schemas import AgentResponse
 
 logger = logging.getLogger(__name__)
 
 TEMPLATE_PATH = os.path.join(os.path.dirname(__file__), "templates", "viewer.html")
+_DEFAULT_ERROR_TICKETS_PATH = Path(__file__).resolve().parent.parent / "logs" / "error_tickets.jsonl"
+
+
+def _warmup_agent_cache() -> None:
+    """Pre-compile and cache the default DeepAgent in background so Query #1 avoids setup cold start."""
+    try:
+        from src.agent import create_deep_research_agent
+        create_deep_research_agent()
+        logger.info("Pre-warmed default DeepAgent in _AGENT_CACHE.")
+    except Exception as exc:
+        logger.debug(f"Startup agent warmup skipped: {exc}")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if not os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("DISABLE_STARTUP_WARMUP") != "1":
+        threading.Thread(target=_warmup_agent_cache, daemon=True).start()
+    yield
+
 
 app = FastAPI(
     title="Personal DeepAgent API",
     description="Knowledge base, document chunk inspection, and autonomous deep research agent API.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -102,6 +129,147 @@ def ingest_document_endpoint(req: IngestRequest) -> IngestionReport:
 @app.get("/health")
 def health_check() -> Dict[str, str]:
     return {"status": "ok", "version": "0.1.0"}
+
+
+@app.get("/api/telemetry")
+def telemetry_snapshot(limit: int = Query(15, ge=1, le=100)) -> Dict[str, Any]:
+    """Return System-1 telemetry, recent query tracking runs, and aggregate latency/token metrics."""
+    from src.utils.decision_engine import get_decision_telemetry
+    from src.utils.trace_logger import query_trace_logs_sql, read_task_traces
+
+    summary: List[Dict[str, Any]] = []
+    try:
+        summary = query_trace_logs_sql(
+            "SELECT status, COALESCE(failure_category, 'none') AS failure_category, "
+            "COUNT(*) AS runs, ROUND(AVG(faithfulness_score), 3) AS avg_faithfulness, "
+            "ROUND(AVG(total_latency_ms), 2) AS avg_latency_ms, "
+            "ROUND(AVG(total_tokens), 1) AS avg_tokens "
+            "FROM agent_runs GROUP BY 1, 2"
+        )
+    except Exception as exc:
+        logger.debug(f"Trace telemetry query skipped: {exc}")
+
+    traces = read_task_traces()
+    total_runs = len(traces)
+    total_tokens_all = sum(t.total_tokens for t in traces)
+    avg_latency_ms = round(sum(t.total_latency_ms for t in traces) / total_runs, 2) if total_runs else 0.0
+    avg_tokens = round(total_tokens_all / total_runs, 1) if total_runs else 0.0
+
+    recent_runs = [
+        {
+            "run_id": t.run_id,
+            "timestamp": t.timestamp,
+            "source": t.source,
+            "query": t.query,
+            "total_latency_ms": t.total_latency_ms,
+            "prompt_tokens": t.prompt_tokens,
+            "completion_tokens": t.completion_tokens,
+            "total_tokens": t.total_tokens,
+            "stage_timings": [s.model_dump() for s in t.stage_timings],
+            "faithfulness_score": t.faithfulness_score,
+            "self_healing_applied": t.self_healing_applied,
+            "decision_engine": t.decision_engine,
+            "status": t.status,
+        }
+        for t in reversed(traces[-limit:])
+    ]
+
+    return {
+        "decision_engine": get_decision_telemetry(),
+        "trace_summary": summary,
+        "totals": {
+            "total_runs": total_runs,
+            "avg_latency_ms": avg_latency_ms,
+            "avg_tokens": avg_tokens,
+            "total_tokens": total_tokens_all,
+        },
+        "recent_runs": recent_runs,
+    }
+
+
+class QueryRequest(BaseModel):
+    query: str
+    user_id: str = "default_user"
+    enable_self_healing: bool = True
+
+
+@app.post("/api/query", response_model=AgentResponse)
+def run_normal_query_endpoint(req: QueryRequest) -> AgentResponse:
+    """Execute a normal single-query agent turn with end-to-end latency and token tracking."""
+    clean_q = req.query.strip()
+    if not clean_q:
+        raise HTTPException(status_code=400, detail="Query cannot be empty.")
+
+    from src.agent import run_agent_turn
+    return run_agent_turn(
+        query=clean_q,
+        user_id=req.user_id,
+        enable_self_healing=req.enable_self_healing,
+        trace_source="api_query",
+    )
+
+
+@app.get("/api/harness/status")
+def harness_status_endpoint() -> Dict[str, Any]:
+    """Return current Harness Engineering ticket, KB overlay, and decision memory counts."""
+    from src.utils.harness_memory import load_decisions, load_error_tickets
+    from src.utils.kb_sync import (
+        _DEFAULT_ENRICHMENTS_PATH,
+        _DEFAULT_HINTS_PATH,
+        _load_overlay_items,
+        _resolve_overlay_path,
+    )
+    from src.utils.schemas import ChunkEnrichment, QueryHint
+
+    tickets_path = _resolve_overlay_path(None, "ERROR_TICKETS_PATH", _DEFAULT_ERROR_TICKETS_PATH)
+    tickets = load_error_tickets(tickets_path)
+
+    open_tickets = sum(1 for t in tickets if t.status.strip().upper() in {"OPEN", "REOPENED", "IN_PROGRESS"})
+    pr_open_tickets = sum(1 for t in tickets if t.status.strip().upper() == "PR_OPEN")
+    needs_human_tickets = sum(1 for t in tickets if t.status.strip().upper() == "NEEDS_HUMAN")
+
+    hints_path = _resolve_overlay_path(None, "QUERY_HINTS_PATH", _DEFAULT_HINTS_PATH)
+    enrichments_path = _resolve_overlay_path(None, "CHUNK_ENRICHMENTS_PATH", _DEFAULT_ENRICHMENTS_PATH)
+    query_hints = _load_overlay_items(hints_path, QueryHint)
+    chunk_enrichments = _load_overlay_items(enrichments_path, ChunkEnrichment)
+
+    memory_dir = os.environ.get("HARNESS_MEMORY_DIR", "").strip() or None
+    decisions_text = load_decisions(memory_dir=memory_dir)
+    decisions_count = len([ln for ln in decisions_text.splitlines() if ln.strip()])
+
+    return {
+        "open_tickets": open_tickets,
+        "pr_open_tickets": pr_open_tickets,
+        "needs_human_tickets": needs_human_tickets,
+        "query_hints_count": len(query_hints),
+        "chunk_enrichments_count": len(chunk_enrichments),
+        "decisions_count": decisions_count,
+        "recent_tickets": [t.model_dump() for t in reversed(tickets[-10:])],
+    }
+
+
+class QaRunRequest(BaseModel):
+    decision_eval: bool = False
+    include_probes: bool = False
+
+
+@app.post("/api/qa/run")
+def run_qa_audit_endpoint(req: Optional[QaRunRequest] = Body(default=None)) -> Dict[str, Any]:
+    """Run QA audit on pending traces and return audit summary counts."""
+    from scripts.qa_agent import audit_pending_traces
+
+    payload = req or QaRunRequest()
+    kwargs: Dict[str, Any] = {"decision_eval": payload.decision_eval}
+    if payload.include_probes:
+        kwargs["include_probes"] = True
+    tickets_override = os.environ.get("ERROR_TICKETS_PATH", "").strip()
+    if tickets_override:
+        kwargs["tickets_path"] = tickets_override
+    memory_override = os.environ.get("HARNESS_MEMORY_DIR", "").strip()
+    if memory_override:
+        kwargs["memory_dir"] = memory_override
+
+    return audit_pending_traces(**kwargs)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -221,6 +389,28 @@ class ArenaResponse(BaseModel):
     speedup_ratio: float
 
 
+def _find_cached_arena_preset(clean_q: str, mode: str) -> Optional[ArenaResponse]:
+    """Return a matching cached benchmark preset if mode allows and query matches."""
+    benchmark_json_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "benchmark_results.json")
+    if mode not in ("auto", "preset") or not os.path.exists(benchmark_json_path):
+        return None
+    try:
+        with open(benchmark_json_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        clean_lower = clean_q.lower()
+        for item in data:
+            item_q = item.get("query", "").lower()
+            if clean_lower in item_q or item_q in clean_lower:
+                return ArenaResponse(**item)
+            if "react" in clean_lower and "reflexion" in clean_lower and "react" in item_q:
+                return ArenaResponse(**item)
+            if "toolformer" in clean_lower and "toolformer" in item_q:
+                return ArenaResponse(**item)
+    except Exception as e:
+        logger.warning(f"Error reading cached benchmark results: {e}")
+    return None
+
+
 @app.post("/api/arena", response_model=ArenaResponse)
 def arena_compare_endpoint(req: ArenaRequest) -> ArenaResponse:
     """Run or fetch a head-to-head comparison between Naive RAG and DeepAgent."""
@@ -228,25 +418,69 @@ def arena_compare_endpoint(req: ArenaRequest) -> ArenaResponse:
     if not clean_q:
         raise HTTPException(status_code=400, detail="Query cannot be empty.")
 
-    benchmark_json_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "benchmark_results.json")
-    if req.mode in ("auto", "preset") and os.path.exists(benchmark_json_path):
-        try:
-            import json
-            with open(benchmark_json_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            for item in data:
-                item_q = item.get("query", "").lower()
-                clean_lower = clean_q.lower()
-                if clean_lower in item_q or item_q in clean_lower:
-                    return ArenaResponse(**item)
-                if "react" in clean_lower and "reflexion" in clean_lower and "react" in item_q:
-                    return ArenaResponse(**item)
-                if "toolformer" in clean_lower and "toolformer" in item_q:
-                    return ArenaResponse(**item)
-        except Exception as e:
-            logger.warning(f"Error reading cached benchmark results: {e}")
+    cached = _find_cached_arena_preset(clean_q, req.mode)
+    if cached is not None:
+        return cached
 
     from scripts.benchmark_comparison import compare_approaches
     comp = compare_approaches(scenario_name="Live Arena Query", query=clean_q)
     return ArenaResponse(**comp.model_dump())
+
+
+@app.post("/api/arena/stream")
+def arena_stream_endpoint(req: ArenaRequest) -> StreamingResponse:
+    """Stream live thinking steps and parallel evaluation updates via Server-Sent Events (SSE)."""
+    clean_q = req.query.strip()
+    if not clean_q:
+        raise HTTPException(status_code=400, detail="Query cannot be empty.")
+
+    def _sse(payload: Dict[str, Any]) -> str:
+        return f"data: {json.dumps(payload, default=str)}\n\n"
+
+    cached = _find_cached_arena_preset(clean_q, req.mode)
+    if cached is not None:
+        print(f"[API:/api/arena/stream] preset match for query={clean_q[:80]!r}", flush=True)
+        def preset_generator():
+            for step in cached.naive_rag.get("execution_steps", []):
+                yield _sse({"event": "step", "side": "naive", "step": step})
+                time.sleep(0.12)
+            for step in cached.deepagent.get("execution_steps", []):
+                yield _sse({"event": "step", "side": "deepagent", "step": step})
+                time.sleep(0.16)
+            yield _sse({"event": "complete", "data": cached.model_dump()})
+
+        return StreamingResponse(preset_generator(), media_type="text/event-stream")
+
+    print(f"[API:/api/arena/stream] live run for query={clean_q[:80]!r}", flush=True)
+    event_queue: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
+
+    def _worker() -> None:
+        try:
+            from scripts.benchmark_comparison import compare_approaches
+            comp = compare_approaches(
+                scenario_name="Live Arena Query",
+                query=clean_q,
+                on_event=lambda ev: event_queue.put(ev),
+            )
+            event_queue.put({"event": "complete", "data": comp.model_dump()})
+        except Exception as exc:
+            logger.error(f"Live Arena stream error: {exc}", exc_info=True)
+            event_queue.put({"event": "error", "detail": str(exc)})
+        finally:
+            event_queue.put(None)
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    def live_generator():
+        while True:
+            try:
+                item = event_queue.get(timeout=15)
+            except queue.Empty:
+                yield ": keepalive\n\n"
+                continue
+            if item is None:
+                break
+            yield _sse(item)
+
+    return StreamingResponse(live_generator(), media_type="text/event-stream")
 

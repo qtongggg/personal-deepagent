@@ -2,6 +2,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.agent import run_agent_turn
+from src.utils.query_tracker import format_tracking_summary
 
 
 def main():
@@ -23,6 +24,10 @@ def main():
                 print("\n--- References ---")
                 for i, ref in enumerate(response.references, 1):
                     print(f"{i}. [{ref.document_name}] {ref.title or ''} - {ref.source_url or 'N/A'}")
+
+            if response.tracking is not None:
+                print("\n--- Tracking (Time & Tokens) ---")
+                print(format_tracking_summary(response.tracking))
         except (KeyboardInterrupt, EOFError):
             break
 

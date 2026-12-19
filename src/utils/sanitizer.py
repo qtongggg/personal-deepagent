@@ -111,6 +111,9 @@ def build_final_response(
     self_healing_applied: bool = False,
     faithfulness_score: Optional[float] = None,
     verified_by_decision_engine: bool = False,
+    answer_relevance_score: Optional[float] = None,
+    healing_strategy: Optional[str] = None,
+    trace_id: Optional[str] = None,
 ) -> AgentResponse:
     """Apply pipe sanitization, verbatim URL restoration, and build structured references."""
     settings = get_settings()
@@ -168,5 +171,8 @@ def build_final_response(
         self_healing_applied=self_healing_applied,
         faithfulness_score=faithfulness_score,
         verified_by_decision_engine=verified_by_decision_engine,
+        answer_relevance_score=answer_relevance_score,
+        healing_strategy=healing_strategy,
+        trace_id=trace_id,
     )
 

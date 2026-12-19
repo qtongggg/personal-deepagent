@@ -1,14 +1,15 @@
+from datetime import datetime, timezone
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional
+import threading
+import time
+from typing import Any, Dict, List, Optional, Tuple
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
 import deepagents
 
-from src.config import get_settings
-from src.prompt import SYSTEM_PROMPT, load_system_prompt
+from src.prompt import load_system_prompt
 from src.utils.models import get_default_model
 from src.skills.registry import get_skill_registry
 from src.skills.catalog_skill import catalog_tool
@@ -16,14 +17,41 @@ from src.skills.ingestion.pipeline import ingest_document_tool
 from src.skills.memory_skill import add_memory_tool, search_memory_tool
 from src.skills.retriever_skill import retriever_tool
 from src.skills.code_dissector_skill import code_dissector
+from src.utils.query_tracker import (
+    QueryTracker,
+    attach_stage_events,
+    count_tokens,
+    format_tracking_summary,
+    run_agent_with_trace,
+)
+from src.utils.harness_memory import load_decisions
 from src.utils.sanitizer import build_final_response
-from src.utils.schemas import AgentResponse
+from src.utils.schemas import AgentResponse, StageEvent, TaskTraceLog
+from src.utils.self_healing import (
+    extract_last_ai_text,
+    run_closed_loop_self_healing,
+)
+from src.utils.trace_logger import append_task_trace, generate_run_id
 
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 _TODOS: List[str] = []
+_AGENT_CACHE: Dict[Tuple[Any, ...], Any] = {}
+_AGENT_CACHE_LOCK = threading.Lock()
+
+
+def reset_todos() -> None:
+    """Clear the per-run in-memory todo list."""
+    global _TODOS
+    _TODOS = []
+
+
+def clear_agent_cache() -> None:
+    """Clear compiled DeepAgent instances from the in-process cache."""
+    with _AGENT_CACHE_LOCK:
+        _AGENT_CACHE.clear()
 
 
 @tool("list_available_skills")
@@ -122,21 +150,154 @@ def get_agent_tools(mode: str = "hybrid") -> List[Any]:
         ]
 
 
+def _get_file_mtime(path: Path) -> float:
+    """Return file modification timestamp for cache invalidation."""
+    try:
+        return path.stat().st_mtime if path.exists() else 0.0
+    except OSError:
+        return 0.0
+
+
+def _get_agent_md_mtime() -> float:
+    """Return AGENT.md modification timestamp for cache invalidation."""
+    return _get_file_mtime(Path(__file__).resolve().parent.parent / "AGENT.md")
+
+
+def _get_decisions_md_mtime() -> float:
+    """Return memory/decisions.md modification timestamp for cache invalidation."""
+    return _get_file_mtime(Path(__file__).resolve().parent.parent / "memory" / "decisions.md")
+
+
 def create_deep_research_agent(
     model: Optional[BaseChatModel] = None,
     tools: Optional[List[Any]] = None,
     mode: str = "hybrid",
 ):
-    """Compile and assemble the autonomous DeepAgent with its skill suite."""
+    """Compile and assemble the autonomous DeepAgent with its skill suite (cached for live models)."""
     active_model = model or get_default_model()
-    active_tools = tools if tools is not None else get_agent_tools(mode=mode)
+    llm_type = getattr(active_model, "_llm_type", "")
+    cacheable = (
+        tools is None
+        and isinstance(active_model, BaseChatModel)
+        and llm_type not in ("mock-chat-model", "fake-list-chat-model")
+    )
 
+    if cacheable:
+        model_id = (
+            getattr(active_model, "model_name", None)
+            or getattr(active_model, "model", None)
+            or llm_type
+        )
+        cache_key = (
+            type(active_model).__name__,
+            str(model_id),
+            mode,
+            _get_agent_md_mtime(),
+            _get_decisions_md_mtime(),
+        )
+        with _AGENT_CACHE_LOCK:
+            cached = _AGENT_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+    system_prompt = load_system_prompt()
+    active_decisions = load_decisions().strip()
+    if active_decisions:
+        if len(active_decisions) > 1500:
+            tail = active_decisions[-1500:]
+            nl_idx = tail.find("\n")
+            if nl_idx != -1 and nl_idx < len(tail) - 1:
+                tail = tail[nl_idx + 1 :]
+            decisions_block = tail.lstrip("\n")
+        else:
+            decisions_block = active_decisions
+        system_prompt = (
+            f"{system_prompt}\n\n=== ACTIVE HARNESS INVARIANTS ===\n"
+            f"{decisions_block}"
+        )
+
+    active_tools = tools if tools is not None else get_agent_tools(mode=mode)
     agent = deepagents.create_deep_agent(
         model=active_model,
         tools=active_tools,
-        system_prompt=load_system_prompt(),
+        system_prompt=system_prompt,
     )
+
+    if cacheable:
+        with _AGENT_CACHE_LOCK:
+            _AGENT_CACHE[cache_key] = agent
     return agent
+
+
+def _record_run_trace(
+    *,
+    run_id: str,
+    trace_source: str,
+    query: str,
+    outcome: Any,
+    agent_response: AgentResponse,
+    tracking: Any,
+    trace_log_path: Optional[str] = None,
+) -> None:
+    """Persist a structured TaskTraceLog entry with end-to-end latency, stage timings, and token usage."""
+    if not trace_log_path and os.environ.get("DISABLE_TRACE_LOGGING") == "1":
+        return
+    try:
+        has_tool_err = any(t.status == "error" for t in outcome.tool_traces)
+        citation_ok = not (outcome.observed_chunks and not agent_response.references)
+        failure_category = None
+        status = "pass"
+        if outcome.loop_detected:
+            failure_category = "planner_loop"
+            status = "fail"
+        elif has_tool_err:
+            failure_category = "tool_error"
+            status = "fail"
+        elif outcome.faithfulness_score is not None and outcome.faithfulness_score < 0.80:
+            failure_category = "hallucination"
+            status = "fail"
+
+        compact_chunks = [
+            {
+                "chunk_id": c.get("chunk_id"),
+                "document_name": c.get("document_name"),
+                "header_path": c.get("header_path"),
+                "chunk_content": str(c.get("chunk_content") or "")[:600],
+                "rerank_score": c.get("rerank_score"),
+            }
+            for c in (outcome.observed_chunks or [])
+            if isinstance(c, dict)
+        ]
+
+        trace = TaskTraceLog(
+            run_id=run_id,
+            timestamp=datetime.now(timezone.utc).isoformat(),
+            source=trace_source,
+            query=query,
+            skills_loaded=outcome.skills_loaded,
+            tool_calls=outcome.tool_traces,
+            retrieved_chunk_ids=[str(c.get("chunk_id", "")) for c in outcome.observed_chunks if c.get("chunk_id")],
+            decision_engine=outcome.decision_engine,
+            decision_elapsed_ms=outcome.decision_elapsed_ms,
+            faithfulness_score=outcome.faithfulness_score,
+            answer_relevance_score=outcome.answer_relevance_score,
+            self_healing_applied=outcome.self_healing_applied,
+            healing_strategy=outcome.healing_strategy,
+            citation_verified=citation_ok,
+            loop_detected=outcome.loop_detected,
+            total_latency_ms=tracking.total_latency_ms,
+            prompt_tokens=tracking.prompt_tokens,
+            completion_tokens=tracking.completion_tokens,
+            total_tokens=tracking.total_tokens,
+            stage_timings=tracking.stage_timings,
+            status=status,
+            failure_category=failure_category,
+            final_answer=(agent_response.result or "")[:4000] or None,
+            observed_chunks=compact_chunks,
+        )
+        append_task_trace(trace, log_path=trace_log_path)
+    except Exception as exc:
+        logger.debug(f"Trace logging skipped: {exc}")
 
 
 def run_agent_turn(
@@ -147,109 +308,98 @@ def run_agent_turn(
     mode: str = "hybrid",
     enable_self_healing: bool = True,
     max_healing_retries: int = 1,
+    trace_source: str = "agent_turn",
+    trace_log_path: Optional[str] = None,
 ) -> AgentResponse:
-    """Run an autonomous DeepAgent turn, applying post-synthesis invariants and real-time self-healing."""
-    if agent is None:
-        agent = create_deep_research_agent(model=model, mode=mode)
+    """Run an autonomous DeepAgent turn, tracking end-to-end latency, stage timings, tokens, and trace logs."""
+    run_id = generate_run_id()
+    tracker = QueryTracker(run_id=run_id)
+    setup_events: List[StageEvent] = []
+    active_model = model or (get_default_model() if agent is None else None)
+
+    with tracker.stage("agent_setup", detail=f"mode={mode}"):
+        t0 = time.perf_counter()
+        reset_todos()
+        setup_events.append(
+            StageEvent(
+                fn="reset_todos",
+                detail="cleared per-run todo checklist",
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+            )
+        )
+        t1 = time.perf_counter()
+        if agent is None:
+            agent = create_deep_research_agent(model=active_model, mode=mode)
+        setup_events.append(
+            StageEvent(
+                fn="create_deep_research_agent",
+                detail=f"mode={mode}",
+                elapsed_ms=round((time.perf_counter() - t1) * 1000.0, 2),
+            )
+        )
 
     user_prompt = f"[User Context: user_id={user_id}]\n{query}"
-    state = agent.invoke({"messages": [{"role": "user", "content": user_prompt}]})
+    with tracker.stage("agent_execution"):
+        messages, exec_events = run_agent_with_trace(agent, user_prompt)
+    t_ext = time.perf_counter()
+    raw_text = extract_last_ai_text(messages)
+    extract_ms = round((time.perf_counter() - t_ext) * 1000.0, 2)
 
-    messages = state.get("messages", [])
+    with tracker.stage("self_healing_and_eval"):
+        outcome = run_closed_loop_self_healing(
+            query=query,
+            user_prompt=user_prompt,
+            raw_text=raw_text,
+            messages=messages,
+            agent=agent,
+            model=active_model,
+            enable_self_healing=enable_self_healing,
+            max_healing_retries=max_healing_retries,
+            token_counter=count_tokens,
+        )
 
-    # Extract raw response text from the last AI message
-    raw_text = ""
-    for msg in reversed(messages):
-        if isinstance(msg, AIMessage):
-            if isinstance(msg.content, list):
-                text_parts = [
-                    block.get("text", "") if isinstance(block, dict) else str(block)
-                    for block in msg.content
-                ]
-                raw_text = "".join(text_parts)
-            else:
-                raw_text = str(msg.content)
-            break
-        elif getattr(msg, "role", "") == "assistant":
-            raw_text = str(getattr(msg, "content", ""))
-            break
+    t_san = time.perf_counter()
+    with tracker.stage("sanitization"):
+        agent_response = build_final_response(
+            outcome.final_text,
+            observed_chunks=outcome.observed_chunks,
+            self_healing_applied=outcome.self_healing_applied,
+            faithfulness_score=outcome.faithfulness_score,
+            verified_by_decision_engine=outcome.verified_by_decision_engine,
+            answer_relevance_score=outcome.answer_relevance_score,
+            healing_strategy=outcome.healing_strategy,
+            trace_id=run_id,
+        )
+    sanitize_ms = round((time.perf_counter() - t_san) * 1000.0, 2)
 
-    if not raw_text and messages:
-        raw_text = str(messages[-1].content)
-
-    # Collect observed chunks from any knowledge_retriever tool messages
-    observed_chunks: List[Dict[str, Any]] = []
-    for msg in messages:
-        if isinstance(msg, ToolMessage) and getattr(msg, "name", "") == "knowledge_retriever":
-            try:
-                parsed = json.loads(msg.content)
-                if isinstance(parsed, list):
-                    observed_chunks.extend(parsed)
-            except Exception:
-                pass
-
-    self_healing_applied = False
-    faithfulness_score = None
-    verified_by_decision_engine = False
-
-    # Extract observed contexts from retrieved chunks
-    contexts = [
-        c.get("chunk_content", "")
-        for c in observed_chunks
-        if isinstance(c, dict) and c.get("chunk_content")
-    ]
-
-    # Run real-time System-1 decision verification and self-healing loop
-    if contexts and raw_text and enable_self_healing and os.environ.get("DISABLE_SELF_HEALING") != "1":
-        try:
-            from src.utils.rag_evaluator import evaluate_faithfulness_jev
-            faith_res = evaluate_faithfulness_jev(raw_text, contexts, model=model)
-            faithfulness_score = faith_res.score
-
-            if faith_res.score >= 0.80 and not faith_res.unsupported_claims:
-                verified_by_decision_engine = True
-            elif max_healing_retries > 0 and faith_res.unsupported_claims:
-                unsupported_claims = [c.statement for c in faith_res.unsupported_claims]
-                critique_prompt = (
-                    f"SELF-HEALING REFLECTION: Real-time System-1 evaluation detected {len(unsupported_claims)} "
-                    f"unsupported claim(s) in your previous draft:\n"
-                    + "\n".join(f"- {s}" for s in unsupported_claims[:5])
-                    + "\n\nPlease rewrite your final answer. Strictly ground all statements on the retrieved evidence, "
-                    "omitting or correcting any ungrounded assertions."
-                )
-
-                healing_turn = agent.invoke({
-                    "messages": [
-                        {"role": "user", "content": user_prompt},
-                        {"role": "assistant", "content": raw_text},
-                        {"role": "user", "content": critique_prompt},
-                    ]
-                })
-
-                healed_messages = healing_turn.get("messages", [])
-                for msg in reversed(healed_messages):
-                    if isinstance(msg, AIMessage):
-                        healed_content = msg.content
-                        if isinstance(healed_content, list):
-                            raw_text = "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in healed_content)
-                        else:
-                            raw_text = str(healed_content)
-                        break
-                    elif getattr(msg, "role", "") == "assistant":
-                        raw_text = str(getattr(msg, "content", ""))
-                        break
-
-                self_healing_applied = True
-                verified_by_decision_engine = True
-                faithfulness_score = max(faithfulness_score or 0.0, 0.90)
-        except Exception as e:
-            logger.debug(f"Real-time decision verification skipped or failed: {e}")
-
-    return build_final_response(
-        raw_text,
-        observed_chunks=observed_chunks,
-        self_healing_applied=self_healing_applied,
-        faithfulness_score=faithfulness_score,
-        verified_by_decision_engine=verified_by_decision_engine,
+    attach_stage_events(
+        tracker,
+        mode=mode,
+        raw_text=raw_text,
+        outcome=outcome,
+        agent_response=agent_response,
+        setup_events=setup_events,
+        exec_events=exec_events,
+        extract_ms=extract_ms,
+        sanitize_ms=sanitize_ms,
     )
+    tracking = tracker.build_summary(
+        messages=messages,
+        extra_prompt_tokens=outcome.prompt_tokens_added,
+        extra_completion_tokens=outcome.completion_tokens_added,
+    )
+    agent_response.tracking = tracking
+    logger.info("[TRACKING] %s", format_tracking_summary(tracking))
+
+    _record_run_trace(
+        run_id=run_id,
+        trace_source=trace_source,
+        query=query,
+        outcome=outcome,
+        agent_response=agent_response,
+        tracking=tracking,
+        trace_log_path=trace_log_path,
+    )
+
+    return agent_response
 

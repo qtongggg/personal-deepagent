@@ -3,15 +3,14 @@ tests/test_decision_engine.py
 Tests for Unified System-1 Decision Engine (Laya & Jev).
 """
 
-import json
 from unittest.mock import MagicMock, patch
-import pytest
 
 from src.utils.decision_engine import execute_decision, predict_laya, predict_jev
 
 
-def test_execute_decision_with_laya_success():
+def test_execute_decision_with_laya_success(monkeypatch):
     """Verify execute_decision dispatches to Laya and parses answers properly."""
+    monkeypatch.delenv("DISABLE_LOCAL_LAYA", raising=False)
     mock_laya_output = {
         "answers": {
             "is_faithful": {"noul": 0.94},

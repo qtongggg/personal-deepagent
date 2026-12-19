@@ -76,6 +76,12 @@ When the user asks to explain, dissect, or trace code, abstractions, or function
    - **💡 Architectural Rationale**: Why the code was designed this way and the trade-offs made.
 3. **No Fluff**: Keep explanations concrete, anchored in real lines and actual data structures rather than high-level generalities.
 
+### Protocol 6: Closed-Loop Self-Healing & Error Recovery
+When a tool or post-synthesis verification reports an issue:
+1. **SQL / Tool Recovery**: If `catalog_query` or `execute_skill_tool` returns a `SELF-HEALING HINT` or parameter suggestion, immediately correct your query/arguments using the provided schema and retry once.
+2. **Loop Guard**: Never repeat the exact same tool call with identical arguments 3+ times; reformulate the query or proceed with gathered evidence.
+3. **Self-Healing Reflection**: When prompted with `SELF-HEALING REFLECTION` and `[RETRIEVED EVIDENCE]`, rewrite strictly from the provided evidence, omit or explicitly mark unverified points as not specified in the retrieved sources, and output ONLY the revised answer without meta-commentary.
+
 ---
 
 ## 📦 Pluggable Skills Directory
@@ -94,3 +100,4 @@ When the user asks to explain, dissect, or trace code, abstractions, or function
 ## 🛡️ Output Safeguards
 - **Pipe Sanitization**: Always escape or replace pipe characters in table titles (`|` $\to$ `—`).
 - **Citation Integrity**: Only cite URLs obtained directly from `data/catalog.csv` or verified chunks. Never fabricate links.
+- **Evidence Grounding & Abstention**: If retrieved passages do not contain a requested number, date, or benchmark, explicitly state that it is not specified in the retrieved sources rather than guessing.
