@@ -218,6 +218,62 @@ def diagnose_fault_layer(
     return "prompt_rule"
 
 
+def _load_spec_card_text(resolved_cards_dir: str, ticket: ErrorTicket) -> str:
+    card_path = os.path.join(resolved_cards_dir, f"{ticket.ticket_id}.md")
+    if os.path.exists(card_path):
+        return Path(card_path).read_text(encoding="utf-8")
+    return f"# Spec Card: {ticket.ticket_id}\n- Category: {ticket.category}\n- Query: {ticket.query}\n"
+
+
+def _resolve_ticket_root_cause_key(
+    repo_root: str,
+    ticket: ErrorTicket,
+    card_text: str,
+    decisions_text: str,
+) -> tuple[str, str, str]:
+    layer = diagnose_fault_layer(card_text, ticket, decisions_text)
+    cat = (ticket.category or "").strip().lower()
+    if layer == "query_hint":
+        target = "data/query_hints.json"
+    elif layer == "chunk_enrichment":
+        target = "data/chunk_enrichments.json"
+    elif layer == "prompt_rule":
+        _, target = _resolve_prompt_rule_target(repo_root, ticket, card_text)
+    else:
+        target = _CODE_TARGET_MAP.get(ticket.category, "src/utils/sanitizer.py")
+    return layer, cat, target
+
+
+def group_open_tickets(
+    tickets_path: str,
+    cards_dir: str,
+    memory_dir: str,
+    repo_root: str,
+    max_group_size: int = 5,
+) -> List[Dict[str, Any]]:
+    """Group OPEN tickets sharing the same root-cause fault layer, category, and target file."""
+    existing = load_error_tickets(tickets_path)
+    open_candidates = sorted(
+        [(idx, t) for idx, t in enumerate(existing) if (t.status or "").strip().upper() == "OPEN"],
+        key=lambda item: (item[1].created_at or "", item[0]),
+    )
+    decisions_text = load_decisions(memory_dir)
+    clusters: List[Dict[str, Any]] = []
+    for _, ticket in open_candidates:
+        card_text = _load_spec_card_text(cards_dir, ticket)
+        key = _resolve_ticket_root_cause_key(repo_root, ticket, card_text, decisions_text)
+        placed = False
+        for cluster in clusters:
+            if cluster["key"] == key and len(cluster["tickets"]) < max(1, max_group_size):
+                cluster["tickets"].append(ticket)
+                cluster["cards"][ticket.ticket_id] = card_text
+                placed = True
+                break
+        if not placed:
+            clusters.append({"key": key, "tickets": [ticket], "cards": {ticket.ticket_id: card_text}})
+    return clusters
+
+
 @contextmanager
 def _ticket_file_lock(tickets_path: str, timeout_sec: float = 10.0) -> Iterator[None]:
     lock_path = f"{tickets_path}.lock"
@@ -294,6 +350,81 @@ def _claim_oldest_open_ticket(
         if host_memory_dir is not None:
             upsert_ticket_index(claimed, memory_dir=host_memory_dir)
         return claimed
+
+
+def _claim_oldest_open_cluster(
+    tickets_path: str,
+    cards_dir: str,
+    decisions_text: str,
+    repo_root: str,
+    host_memory_dir: Optional[str] = None,
+    group_similar: bool = True,
+    max_group_size: int = 5,
+) -> Optional[Dict[str, Any]]:
+    if not os.path.exists(tickets_path):
+        return None
+    with _ticket_file_lock(tickets_path):
+        tickets = load_error_tickets(tickets_path)
+        open_candidates = sorted(
+            [(idx, t) for idx, t in enumerate(tickets) if (t.status or "").strip().upper() == "OPEN"],
+            key=lambda item: (item[1].created_at or "", item[0]),
+        )
+        if not open_candidates:
+            return None
+
+        lead_idx, lead = open_candidates[0]
+        lead_card = _load_spec_card_text(cards_dir, lead)
+        lead_key = _resolve_ticket_root_cause_key(repo_root, lead, lead_card, decisions_text)
+
+        claimed_items: List[tuple[int, ErrorTicket]] = [(lead_idx, lead)]
+        cards_map: Dict[str, str] = {lead.ticket_id: lead_card}
+        if group_similar and max_group_size > 1:
+            for cand_idx, cand in open_candidates[1:]:
+                if len(claimed_items) >= max_group_size:
+                    break
+                cand_card = _load_spec_card_text(cards_dir, cand)
+                if _resolve_ticket_root_cause_key(repo_root, cand, cand_card, decisions_text) == lead_key:
+                    claimed_items.append((cand_idx, cand))
+                    cards_map[cand.ticket_id] = cand_card
+
+        orig_attempts = {t.ticket_id: t.attempts for _, t in claimed_items}
+        claimed_tickets: List[ErrorTicket] = []
+        for idx, tk in claimed_items:
+            tk.status = "IN_PROGRESS"
+            tickets[idx] = tk
+            claimed_tickets.append(tk)
+        _write_tickets_atomic_unlocked(tickets_path, tickets)
+        if host_memory_dir is not None:
+            for tk in claimed_tickets:
+                upsert_ticket_index(tk, memory_dir=host_memory_dir)
+
+        return {
+            "tickets": claimed_tickets,
+            "key": lead_key,
+            "cards": cards_map,
+            "orig_attempts": orig_attempts,
+        }
+
+
+def _release_cluster_siblings_to_open(
+    tickets_path: str,
+    siblings: List[ErrorTicket],
+    orig_attempts: Dict[str, int],
+    host_memory_dir: Optional[str] = None,
+) -> None:
+    if not siblings:
+        return
+    sibling_ids = {t.ticket_id for t in siblings}
+    with _ticket_file_lock(tickets_path):
+        all_tickets = load_error_tickets(tickets_path)
+        for idx, existing in enumerate(all_tickets):
+            if existing.ticket_id in sibling_ids:
+                existing.status = "OPEN"
+                existing.attempts = orig_attempts.get(existing.ticket_id, 0)
+                all_tickets[idx] = existing
+                if host_memory_dir is not None:
+                    upsert_ticket_index(existing, memory_dir=host_memory_dir)
+        _write_tickets_atomic_unlocked(tickets_path, all_tickets)
 
 
 def _update_ticket_record(
@@ -444,43 +575,54 @@ def _build_query_hint_remediation(
     worktree_dir: str,
     ticket: ErrorTicket,
     model: Optional[BaseChatModel],
+    cluster_tickets: Optional[List[ErrorTicket]] = None,
 ) -> Dict[str, Any]:
     hints_path = Path(worktree_dir) / "data" / "query_hints.json"
     hints_path.parent.mkdir(parents=True, exist_ok=True)
     existing = _load_overlay_items(hints_path, QueryHint)
+    targets = cluster_tickets or [ticket]
 
-    rewritten = _derive_query_hint_terms(ticket)
     hint_tokens: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-    if model is not None:
-        hint_prompt = (
-            "Rewrite this search query with concise domain synonyms (single line, <= 20 words):\n"
-            f"Query: {ticket.query}"
-        )
-        resp = model.invoke([HumanMessage(content=hint_prompt)])
-        raw = getattr(resp, "content", resp)
-        if str(raw).strip():
-            rewritten = re.sub(r"\s+", " ", str(raw)).strip()[:200]
-        hint_tokens = _extract_llm_tokens(resp, hint_prompt, str(raw or ""))
+    updated = list(existing)
+    built_hints: List[QueryHint] = []
+    for target_t in targets:
+        rewritten = _derive_query_hint_terms(target_t)
+        if model is not None:
+            hint_prompt = (
+                "Rewrite this search query with concise domain synonyms (single line, <= 20 words):\n"
+                f"Query: {target_t.query}"
+            )
+            resp = model.invoke([HumanMessage(content=hint_prompt)])
+            raw = getattr(resp, "content", resp)
+            if str(raw).strip():
+                rewritten = re.sub(r"\s+", " ", str(raw)).strip()[:200]
+            tok = _extract_llm_tokens(resp, hint_prompt, str(raw or ""))
+            for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                hint_tokens[k] += tok[k]
 
-    hint = QueryHint(
-        hint_id=f"hint_{ticket.ticket_id}",
-        pattern=ticket.query.strip(),
-        rewritten_query=rewritten,
-        ticket_id=ticket.ticket_id,
-        created_at=datetime.now(timezone.utc).isoformat(),
-    )
-    updated = [h for h in existing if h.hint_id != hint.hint_id]
-    updated.append(hint)
+        hint = QueryHint(
+            hint_id=f"hint_{target_t.ticket_id}",
+            pattern=target_t.query.strip(),
+            rewritten_query=rewritten,
+            ticket_id=target_t.ticket_id,
+            created_at=datetime.now(timezone.utc).isoformat(),
+        )
+        updated = [h for h in updated if h.hint_id != hint.hint_id]
+        updated.append(hint)
+        built_hints.append(hint)
+
     hints_path.write_text(
         json.dumps([h.model_dump() for h in updated], indent=2) + "\n",
         encoding="utf-8",
     )
+    lead_hint = built_hints[0]
+    ids_label = ", ".join(h.hint_id for h in built_hints)
     return {
         "applied": True,
         "layer": "query_hint",
         "target_file": "data/query_hints.json",
-        "rewritten_query": hint.rewritten_query,
-        "decision_rule": f"Use query hint '{hint.hint_id}' for retrieval queries matching '{hint.pattern[:80]}'.",
+        "rewritten_query": lead_hint.rewritten_query,
+        "decision_rule": f"Use query hint(s) '{ids_label}' for retrieval queries matching '{lead_hint.pattern[:80]}'.",
         "tokens": hint_tokens,
     }
 
@@ -489,24 +631,30 @@ def _build_chunk_enrichment_remediation(
     worktree_dir: str,
     ticket: ErrorTicket,
     temp_chroma_dir: str,
+    cluster_tickets: Optional[List[ErrorTicket]] = None,
 ) -> Dict[str, Any]:
     enr_path = Path(worktree_dir) / "data" / "chunk_enrichments.json"
     enr_path.parent.mkdir(parents=True, exist_ok=True)
     existing = _load_overlay_items(enr_path, ChunkEnrichment)
     by_id = {e.chunk_id: e for e in existing}
+    targets = cluster_tickets or [ticket]
 
-    chunk_ids = list(ticket.observed_chunk_ids or [])
-    if not chunk_ids:
-        chunk_ids = [f"ticket_{ticket.ticket_id}_placeholder"]
-
-    prefix = f"[Context: {ticket.query.strip()[:80]}]"
-    for cid in chunk_ids:
-        by_id[cid] = ChunkEnrichment(
-            chunk_id=cid,
-            context_prefix=prefix,
-            expand_neighbors=True,
-            downrank_for_patterns=[ticket.query.strip()] if ticket.category == "bad_chunk" else [],
-        )
+    all_chunk_ids: List[str] = []
+    for target_t in targets:
+        chunk_ids = list(target_t.observed_chunk_ids or []) or [f"ticket_{target_t.ticket_id}_placeholder"]
+        prefix = f"[Context: {target_t.query.strip()[:80]}]"
+        for cid in chunk_ids:
+            all_chunk_ids.append(cid)
+            prev = by_id.get(cid)
+            patterns = list(prev.downrank_for_patterns) if prev else []
+            if target_t.category == "bad_chunk" and target_t.query.strip() not in patterns:
+                patterns.append(target_t.query.strip())
+            by_id[cid] = ChunkEnrichment(
+                chunk_id=cid,
+                context_prefix=prefix,
+                expand_neighbors=True,
+                downrank_for_patterns=patterns,
+            )
 
     enr_path.write_text(
         json.dumps([e.model_dump() for e in by_id.values()], indent=2) + "\n",
@@ -520,12 +668,13 @@ def _build_chunk_enrichment_remediation(
         logger.warning(f"Temp Chroma sync warning for {ticket.ticket_id}: {exc}")
         synced = 0
 
+    uniq_ids = list(dict.fromkeys(all_chunk_ids))
     return {
         "applied": True,
         "layer": "chunk_enrichment",
         "target_file": "data/chunk_enrichments.json",
         "synced_chunks": synced,
-        "decision_rule": f"Apply chunk enrichment and neighbor expansion for {', '.join(chunk_ids[:3])}.",
+        "decision_rule": f"Apply chunk enrichment and neighbor expansion for {', '.join(uniq_ids[:4])}.",
     }
 
 
@@ -555,6 +704,8 @@ def _apply_model_or_rule_patch(
     max_changed_lines: int,
     last_failure: str,
     rel_target: Optional[str] = None,
+    cluster_tickets: Optional[List[ErrorTicket]] = None,
+    cluster_cards: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     reported_target = rel_target or target_path.name
     if model is None and layer != "prompt_rule":
@@ -570,17 +721,37 @@ def _apply_model_or_rule_patch(
         target_path.write_text("", encoding="utf-8")
 
     original = target_path.read_text(encoding="utf-8")
+    group = cluster_tickets if cluster_tickets and len(cluster_tickets) > 1 else [ticket]
 
     if model is not None:
-        prompt = (
-            f"Fix {ticket.category} ticket {ticket.ticket_id} in {reported_target} (layer={layer}).\n"
-            f"Query: {ticket.query}\n"
-            f"Previous gate failure: {last_failure or 'none'}\n"
-            f"Spec Card:\n{spec_card_text[:2000]}\n\n"
-            f"File:\n```\n{original[:8000]}\n```\n\n"
-            f"Output STRICTLY valid JSON: "
-            '{"target": "<exact verbatim snippet>", "replacement": "<minimal fix>", "rationale": "<1 sentence>"}'
-        )
+        if len(group) > 1:
+            cards_lookup = cluster_cards or {}
+            bundle_lines: List[str] = []
+            for gt in group:
+                card_snippet = (cards_lookup.get(gt.ticket_id) or spec_card_text)[:600]
+                bundle_lines.append(
+                    f"- Ticket `{gt.ticket_id}` | Query: {gt.query}\n  Summary: {card_snippet}"
+                )
+            bundle_txt = "\n".join(bundle_lines)[:2600]
+            prompt = (
+                f"Solve ALL {len(group)} grouped {ticket.category} tickets below with ONE unified, "
+                f"minimal non-redundant fix in {reported_target} (layer={layer}).\n"
+                f"Previous gate failure: {last_failure or 'none'}\n"
+                f"Grouped Tickets & Spec Cards:\n{bundle_txt}\n\n"
+                f"File:\n```\n{original[:8000]}\n```\n\n"
+                f"Output STRICTLY valid JSON: "
+                '{"target": "<exact verbatim snippet>", "replacement": "<unified minimal fix>", "rationale": "<1 concise rule sentence>"}'
+            )
+        else:
+            prompt = (
+                f"Fix {ticket.category} ticket {ticket.ticket_id} in {reported_target} (layer={layer}).\n"
+                f"Query: {ticket.query}\n"
+                f"Previous gate failure: {last_failure or 'none'}\n"
+                f"Spec Card:\n{spec_card_text[:2000]}\n\n"
+                f"File:\n```\n{original[:8000]}\n```\n\n"
+                f"Output STRICTLY valid JSON: "
+                '{"target": "<exact verbatim snippet>", "replacement": "<minimal fix>", "rationale": "<1 sentence>"}'
+            )
         resp = model.invoke([HumanMessage(content=prompt)])
         raw = getattr(resp, "content", resp)
         if isinstance(raw, list):
@@ -602,7 +773,9 @@ def _apply_model_or_rule_patch(
             "tokens": _extract_llm_tokens(resp, prompt, str(raw)),
         }
 
-    rule_line = f"- [{ticket.ticket_id}] For '{ticket.query.strip()[:80]}', verify claims strictly against cited chunks."
+    ids_csv = ",".join(gt.ticket_id for gt in group)
+    queries_preview = "; ".join(gt.query.strip()[:45] for gt in group[:3])
+    rule_line = f"- [{ids_csv}] For '{queries_preview}', verify claims strictly against cited chunks."
     if rule_line not in original:
         suffix = "" if (not original or original.endswith("\n")) else "\n"
         target_path.write_text(f"{original}{suffix}{rule_line}\n", encoding="utf-8")
@@ -610,7 +783,7 @@ def _apply_model_or_rule_patch(
         "applied": True,
         "layer": "prompt_rule",
         "target_file": reported_target,
-        "decision_rule": f"Enforce strict citation verification for '{ticket.query.strip()[:80]}'.",
+        "decision_rule": f"Enforce strict citation verification for '{queries_preview[:80]}'.",
     }
 
 
@@ -624,21 +797,31 @@ def _apply_remediation(
     max_changed_lines: int,
     last_failure: str,
     remediation_fn: Optional[Callable[..., Dict[str, Any]]],
+    cluster_tickets: Optional[List[ErrorTicket]] = None,
+    cluster_cards: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     if remediation_fn is not None:
-        return remediation_fn(
-            worktree_dir=worktree_dir,
-            layer=layer,
-            ticket=ticket,
-            spec_card_text=spec_card_text,
-            temp_chroma_dir=temp_chroma_dir,
-            last_failure=last_failure,
-        )
+        rem_kwargs: Dict[str, Any] = {
+            "worktree_dir": worktree_dir,
+            "layer": layer,
+            "ticket": ticket,
+            "spec_card_text": spec_card_text,
+            "temp_chroma_dir": temp_chroma_dir,
+            "last_failure": last_failure,
+        }
+        try:
+            rem_sig = inspect.signature(remediation_fn)
+            has_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in rem_sig.parameters.values())
+            if cluster_tickets is not None and ("cluster_tickets" in rem_sig.parameters or has_kw):
+                rem_kwargs["cluster_tickets"] = cluster_tickets
+        except (TypeError, ValueError):
+            pass
+        return remediation_fn(**rem_kwargs)
 
     if layer == "query_hint":
-        return _build_query_hint_remediation(worktree_dir, ticket, model)
+        return _build_query_hint_remediation(worktree_dir, ticket, model, cluster_tickets=cluster_tickets)
     if layer == "chunk_enrichment":
-        return _build_chunk_enrichment_remediation(worktree_dir, ticket, temp_chroma_dir)
+        return _build_chunk_enrichment_remediation(worktree_dir, ticket, temp_chroma_dir, cluster_tickets=cluster_tickets)
     if layer == "prompt_rule":
         target_path, rel_target = _resolve_prompt_rule_target(worktree_dir, ticket, spec_card_text)
         return _apply_model_or_rule_patch(
@@ -650,6 +833,8 @@ def _apply_remediation(
             max_changed_lines,
             last_failure,
             rel_target=rel_target,
+            cluster_tickets=cluster_tickets,
+            cluster_cards=cluster_cards,
         )
 
     rel_target = _CODE_TARGET_MAP.get(ticket.category, "src/utils/sanitizer.py")
@@ -662,6 +847,8 @@ def _apply_remediation(
         max_changed_lines,
         last_failure,
         rel_target=rel_target,
+        cluster_tickets=cluster_tickets,
+        cluster_cards=cluster_cards,
     )
 
 
@@ -711,8 +898,10 @@ def process_next_ticket(
     remediation_fn: Optional[Callable[..., Dict[str, Any]]] = None,
     patch_fn: Optional[Callable[..., Dict[str, Any]]] = None,
     run_pytest: bool = True,
+    group_similar: bool = True,
+    max_group_size: int = 5,
 ) -> Dict[str, Any]:
-    """Claim the oldest OPEN ErrorTicket, repair in an isolated worktree, verify L1-L4, and open a Draft PR."""
+    """Claim the oldest OPEN ErrorTicket (and same-root-cause siblings when enabled), repair in an isolated worktree, verify L1-L4, and open a Draft PR."""
     abs_repo = os.path.abspath(repo_root or str(_DEFAULT_REPO_ROOT))
     host_memory_dir, resolved_cards_dir = _resolve_aux_dirs(abs_repo, tickets_path, memory_dir, cards_dir)
     repo_resolved = Path(abs_repo).resolve()
@@ -726,18 +915,24 @@ def process_next_ticket(
     active_remediation_fn = remediation_fn or patch_fn
 
     if dry_run:
-        existing = load_error_tickets(tickets_path)
-        open_candidates = [
-            (idx, t) for idx, t in enumerate(existing) if t.status.strip().upper() == "OPEN"
-        ]
-        if not open_candidates:
+        clusters = group_open_tickets(
+            tickets_path=tickets_path,
+            cards_dir=resolved_cards_dir,
+            memory_dir=host_memory_dir,
+            repo_root=abs_repo,
+            max_group_size=max_group_size if group_similar else 1,
+        )
+        if not clusters:
             return {"final_status": "NO_OPEN_TICKETS", "worktree_cleaned": True, "memory_updated": False}
-        _, preview = min(open_candidates, key=lambda item: (item[1].created_at or "", item[0]))
-        card_path = os.path.join(resolved_cards_dir, f"{preview.ticket_id}.md")
-        card_text = Path(card_path).read_text(encoding="utf-8") if os.path.exists(card_path) else ""
-        layer = diagnose_fault_layer(card_text, preview, load_decisions(host_memory_dir))
+        first = clusters[0]
+        preview_list = first["tickets"]
+        preview = preview_list[0]
+        layer, _, target_file = first["key"]
         return {
             "ticket_id": preview.ticket_id,
+            "ticket_ids": [t.ticket_id for t in preview_list],
+            "group_size": len(preview_list),
+            "target_file": target_file,
             "final_status": "DRY_RUN_READY",
             "layer": layer,
             "worktree_cleaned": True,
@@ -748,23 +943,32 @@ def process_next_ticket(
     if active_model is None and active_remediation_fn is None:
         active_model = _init_default_model()
 
-    ticket = _claim_oldest_open_ticket(tickets_path, host_memory_dir=host_sync_memory_dir)
-    if ticket is None:
+    decisions_text = load_decisions(host_memory_dir)
+    claimed_bundle = _claim_oldest_open_cluster(
+        tickets_path=tickets_path,
+        cards_dir=resolved_cards_dir,
+        decisions_text=decisions_text,
+        repo_root=abs_repo,
+        host_memory_dir=host_sync_memory_dir,
+        group_similar=group_similar,
+        max_group_size=max_group_size,
+    )
+    if claimed_bundle is None:
         return {"final_status": "NO_OPEN_TICKETS", "worktree_cleaned": True, "memory_updated": False}
 
-    card_path = os.path.join(resolved_cards_dir, f"{ticket.ticket_id}.md")
-    if os.path.exists(card_path):
-        spec_card_text = Path(card_path).read_text(encoding="utf-8")
-    else:
-        spec_card_text = f"# Spec Card: {ticket.ticket_id}\n- Category: {ticket.category}\n- Query: {ticket.query}\n"
-
-    decisions_text = load_decisions(host_memory_dir)
-    current_layer = diagnose_fault_layer(spec_card_text, ticket, decisions_text)
+    cluster: List[ErrorTicket] = claimed_bundle["tickets"]
+    cluster_cards: Dict[str, str] = claimed_bundle["cards"]
+    orig_attempts: Dict[str, int] = claimed_bundle["orig_attempts"]
+    ticket = cluster[0]
+    siblings = cluster[1:]
+    spec_card_text = cluster_cards[ticket.ticket_id]
+    current_layer = claimed_bundle["key"][0]
+    group_label = f"{ticket.ticket_id} (+{len(siblings)} sibling)" if siblings else ticket.ticket_id
     _write_agent_progress(
         ticket_id=ticket.ticket_id,
         status="running",
         current_stage="worktree",
-        detail=f"Claimed {ticket.ticket_id} (layer={current_layer}); creating isolated git worktree...",
+        detail=f"Claimed {group_label} (layer={current_layer}); creating isolated git worktree...",
         layer=current_layer,
         attempt=0,
         max_attempts=max_attempts,
@@ -792,6 +996,7 @@ def process_next_ticket(
 
         wt_proc = git_exec(["worktree", "add", worktree_dir, "-b", branch_name, start_point], abs_repo)
         if wt_proc.returncode != 0:
+            _release_cluster_siblings_to_open(tickets_path, siblings, orig_attempts, host_sync_memory_dir)
             return _mark_needs_human(
                 tickets_path,
                 ticket,
@@ -817,7 +1022,8 @@ def process_next_ticket(
                 token_totals["replay_mode"] = replay_mode
 
         for attempt in range(1, max_attempts + 1):
-            ticket.attempts += 1
+            for ct in cluster:
+                ct.attempts += 1
             _cleanup_temp_chroma(temp_chroma_base)
             temp_chroma_base = tempfile.mkdtemp(prefix=f"self_heal_chroma_a{attempt}_")
             clone_chroma_for_worktree(src_chroma, temp_chroma_base)
@@ -850,6 +1056,8 @@ def process_next_ticket(
                     max_changed_lines=max_changed_lines,
                     last_failure=last_failure,
                     remediation_fn=active_remediation_fn,
+                    cluster_tickets=cluster,
+                    cluster_cards=cluster_cards,
                 )
             except Exception as exc:
                 last_failure = f"Remediation error ({current_layer}): {exc}"
@@ -882,12 +1090,13 @@ def process_next_ticket(
                 continue
 
             _add_tokens(rem_info.get("tokens"))
-            _upsert_worktree_regression_case(worktree_dir, ticket, current_layer, rem_info)
+            for ct in cluster:
+                _upsert_worktree_regression_case(worktree_dir, ct, current_layer, rem_info)
             _write_agent_progress(
                 ticket_id=ticket.ticket_id,
                 status="running",
                 current_stage="l1",
-                detail=f"Attempt {attempt}/{max_attempts}: patched {rem_info.get('target_file', current_layer)}; running L1-L4 gates...",
+                detail=f"Attempt {attempt}/{max_attempts}: patched {rem_info.get('target_file', current_layer)}; running L1-L4 gates for {len(cluster)} ticket(s)...",
                 layer=current_layer,
                 attempt=attempt,
                 max_attempts=max_attempts,
@@ -903,10 +1112,11 @@ def process_next_ticket(
             }
             try:
                 gate_sig = inspect.signature(gate_exec)
-                if "remediation_layer" in gate_sig.parameters or any(
-                    p.kind == inspect.Parameter.VAR_KEYWORD for p in gate_sig.parameters.values()
-                ):
+                has_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in gate_sig.parameters.values())
+                if "remediation_layer" in gate_sig.parameters or has_kw:
                     gate_kwargs["remediation_layer"] = current_layer
+                if "tickets" in gate_sig.parameters or has_kw:
+                    gate_kwargs["tickets"] = cluster
             except (TypeError, ValueError):
                 pass
 
@@ -920,25 +1130,35 @@ def process_next_ticket(
                 continue
 
             # Gates passed: update Tier-1/Tier-2 memory inside worktree before committing
-            if token_totals["total_tokens"] > 0 or token_totals["replay_mode"]:
-                ticket.qa_findings = {**(ticket.qa_findings or {}), "self_heal_tokens": dict(token_totals)}
+            cluster_ids = [ct.ticket_id for ct in cluster]
+            final_state = "PR_OPEN" if create_pr else "VERIFIED"
+            for ct in cluster:
+                qf = dict(ct.qa_findings or {})
+                if token_totals["total_tokens"] > 0 or token_totals["replay_mode"]:
+                    qf["self_heal_tokens"] = dict(token_totals)
+                if len(cluster) > 1:
+                    qf["grouped_with"] = [tid for tid in cluster_ids if tid != ct.ticket_id]
+                ct.qa_findings = qf
+                ct.status = final_state
+
             wt_memory_dir = os.path.join(worktree_dir, "memory")
             decision_rule = rem_info.get(
                 "decision_rule",
                 f"Resolved {ticket.category} via {current_layer} remediation.",
             )
+            ids_joined = ",".join(cluster_ids)
             progress_msg = (
-                f"Resolved {ticket.ticket_id} ({ticket.category}) on attempt {ticket.attempts} "
+                f"Resolved {', '.join(cluster_ids)} ({ticket.category}) on attempt {ticket.attempts} "
                 f"via layer={current_layer}."
             )
-            ticket.status = "PR_OPEN" if create_pr else "VERIFIED"
 
-            append_decision(ticket.ticket_id, decision_rule, memory_dir=wt_memory_dir)
+            append_decision(ids_joined, decision_rule, memory_dir=wt_memory_dir)
             append_progress(progress_msg, memory_dir=wt_memory_dir)
-            upsert_ticket_index(ticket, memory_dir=wt_memory_dir)
+            for ct in cluster:
+                upsert_ticket_index(ct, memory_dir=wt_memory_dir)
 
             if memory_is_outside_repo:
-                append_decision(ticket.ticket_id, decision_rule, memory_dir=host_memory_dir)
+                append_decision(ids_joined, decision_rule, memory_dir=host_memory_dir)
                 append_progress(progress_msg, memory_dir=host_memory_dir)
 
             git_exec(["add", "-A"], worktree_dir)
@@ -949,26 +1169,29 @@ def process_next_ticket(
                 if ln.strip()
             ] if diff_names_proc.returncode == 0 else list(gate_res.get("changed_files", []))
 
-            commit_msg = f"fix(self-heal): resolve {ticket.ticket_id} ({ticket.category}) via {current_layer}"
+            commit_msg = f"fix(self-heal): resolve {', '.join(cluster_ids)} ({ticket.category}) via {current_layer}"
             commit_proc = git_exec(["commit", "-m", commit_msg], worktree_dir)
             if commit_proc.returncode != 0:
                 last_failure = f"git commit failed: {commit_proc.stderr.strip()}"
-                ticket.status = "IN_PROGRESS"
+                for ct in cluster:
+                    ct.status = "IN_PROGRESS"
                 continue
 
             rev_proc = git_exec(["rev-parse", "HEAD"], worktree_dir)
             commit_sha = (rev_proc.stdout or "").strip() if rev_proc.returncode == 0 else ""
-            ticket.commit_sha = commit_sha or None
+            for ct in cluster:
+                ct.commit_sha = commit_sha or None
 
             if not create_pr:
                 keep_branch = True
-                _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
+                for ct in cluster:
+                    _update_ticket_record(tickets_path, ct, host_sync_memory_dir)
                 tok_msg = f" · {token_totals['total_tokens']:,} tok" if token_totals["total_tokens"] > 0 else ""
                 _write_agent_progress(
                     ticket_id=ticket.ticket_id,
                     status="done",
                     current_stage="finish",
-                    detail=f"VERIFIED {ticket.ticket_id} on branch {branch_name} ({str(ticket.commit_sha or '')[:7]}){tok_msg}",
+                    detail=f"VERIFIED {group_label} on branch {branch_name} ({str(ticket.commit_sha or '')[:7]}){tok_msg}",
                     layer=current_layer,
                     attempt=ticket.attempts,
                     max_attempts=max_attempts,
@@ -976,6 +1199,9 @@ def process_next_ticket(
                 )
                 return {
                     "ticket_id": ticket.ticket_id,
+                    "ticket_ids": cluster_ids,
+                    "verified_ticket_ids": cluster_ids,
+                    "group_size": len(cluster),
                     "final_status": "VERIFIED",
                     "layer": current_layer,
                     "attempts": ticket.attempts,
@@ -1000,13 +1226,15 @@ def process_next_ticket(
             )
             files_md = ", ".join(f"`{p}`" for p in changed_files[:12]) or "`none`"
 
-            pr_title = f"[Self-Heal Draft] {ticket.ticket_id}: {ticket.category}"
+            pr_suffix = f" (+{len(siblings)} sibling)" if siblings else ""
+            pr_title = f"[Self-Heal Draft] {ticket.ticket_id}{pr_suffix}: {ticket.category}"
+            queries_md = "; ".join(f"`{ct.query}`" for ct in cluster)
             pr_body = (
                 f"## Autonomous Self-Improving Debugger Draft PR\n\n"
-                f"- **Ticket ID:** `{ticket.ticket_id}`\n"
+                f"- **Ticket ID(s):** {', '.join(f'`{tid}`' for tid in cluster_ids)}\n"
                 f"- **Category:** `{ticket.category}`\n"
                 f"- **Layer:** `{current_layer}`\n"
-                f"- **Query:** `{ticket.query}`\n"
+                f"- **Query(s):** {queries_md}\n"
                 f"- **Attempts:** `{ticket.attempts}`\n"
                 f"- **Commit:** `{commit_sha}`\n"
                 f"- **Changed Files:** {files_md}\n"
@@ -1020,6 +1248,7 @@ def process_next_ticket(
                 push_proc = git_exec(["push", "-u", "origin", branch_name], worktree_dir)
                 if push_proc.returncode != 0:
                     err_msg = f"git push failed: {(push_proc.stderr or '').strip()}"
+                    _release_cluster_siblings_to_open(tickets_path, siblings, orig_attempts, host_sync_memory_dir)
                     return _mark_needs_human(
                         tickets_path,
                         ticket,
@@ -1032,6 +1261,7 @@ def process_next_ticket(
             except Exception as exc:
                 err_msg = f"Push/Draft PR error: {exc}"
                 logger.exception(err_msg)
+                _release_cluster_siblings_to_open(tickets_path, siblings, orig_attempts, host_sync_memory_dir)
                 return _mark_needs_human(
                     tickets_path,
                     ticket,
@@ -1047,6 +1277,7 @@ def process_next_ticket(
                     if isinstance(pr_res, dict)
                     else "Draft PR creation failed"
                 )
+                _release_cluster_siblings_to_open(tickets_path, siblings, orig_attempts, host_sync_memory_dir)
                 return _mark_needs_human(
                     tickets_path,
                     ticket,
@@ -1056,16 +1287,15 @@ def process_next_ticket(
                 )
 
             keep_branch = True
-            ticket.pr_url = pr_url
-            ticket.status = "PR_OPEN"
-            if token_totals["total_tokens"] > 0 or token_totals["replay_mode"]:
-                ticket.qa_findings = {**(ticket.qa_findings or {}), "self_heal_tokens": dict(token_totals)}
-            _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
+            for ct in cluster:
+                ct.pr_url = pr_url
+                ct.status = "PR_OPEN"
+                _update_ticket_record(tickets_path, ct, host_sync_memory_dir)
             _write_agent_progress(
                 ticket_id=ticket.ticket_id,
                 status="done",
                 current_stage="finish",
-                detail=f"PR_OPEN for {ticket.ticket_id}: {pr_url}",
+                detail=f"PR_OPEN for {group_label}: {pr_url}",
                 layer=current_layer,
                 attempt=ticket.attempts,
                 max_attempts=max_attempts,
@@ -1073,6 +1303,9 @@ def process_next_ticket(
             )
             return {
                 "ticket_id": ticket.ticket_id,
+                "ticket_ids": cluster_ids,
+                "verified_ticket_ids": cluster_ids,
+                "group_size": len(cluster),
                 "final_status": "PR_OPEN",
                 "layer": current_layer,
                 "attempts": ticket.attempts,
@@ -1086,6 +1319,7 @@ def process_next_ticket(
         if token_totals["total_tokens"] > 0 or token_totals["replay_mode"]:
             ticket.qa_findings = {**(ticket.qa_findings or {}), "self_heal_tokens": dict(token_totals)}
 
+        _release_cluster_siblings_to_open(tickets_path, siblings, orig_attempts, host_sync_memory_dir)
         if memory_is_outside_repo:
             append_progress(
                 f"Ticket {ticket.ticket_id} ({ticket.category}) escalated to NEEDS_HUMAN after {ticket.attempts} attempt(s): {last_failure[:160]}",
@@ -1110,6 +1344,7 @@ def process_next_ticket(
         )
     except Exception as exc:
         logger.exception(f"Unexpected self-improve failure for {ticket.ticket_id}: {exc}")
+        _release_cluster_siblings_to_open(tickets_path, siblings, orig_attempts, host_sync_memory_dir)
         _write_agent_progress(
             ticket_id=ticket.ticket_id,
             status="error",
@@ -1149,6 +1384,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--max-lines", type=int, default=50)
     parser.add_argument("--create-pr", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--no-group", action="store_true")
     args = parser.parse_args(argv)
 
     default_model = None if args.dry_run else _init_default_model()
@@ -1163,6 +1399,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         max_attempts=args.max_attempts,
         max_changed_lines=args.max_lines,
         model=default_model,
+        group_similar=not args.no_group,
     )
     print(json.dumps(result, indent=2, default=str))
     return 0
