@@ -293,6 +293,19 @@ def test_mcp_run_qa_and_self_improve_redirect_stdout(tmp_path, monkeypatch):
     )
     assert check_citation_integrity(tbl_trace, ["REACT: Synergizing Reasoning and Acting"]) == []
 
+    # Worktree pytest helper must strip SELF_IMPROVE_PROGRESS_PATH so unit tests don't clobber UI progress
+    import scripts.run_all_gates as gates_mod
+    seen_env = {}
+
+    def fake_run(cmd, cwd=None, env=None, **kwargs):
+        seen_env.update(env or {})
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setenv("SELF_IMPROVE_PROGRESS_PATH", str(tmp_path / "live_prog.json"))
+    monkeypatch.setattr(gates_mod.subprocess, "run", fake_run)
+    gates_mod._run_pytest_cmd(".", ["tests/test_harness_mcp_server.py"], None)
+    assert "SELF_IMPROVE_PROGRESS_PATH" not in seen_env
+
 
 def test_mcp_resources_and_open_harness_board(tmp_path, monkeypatch):
     from scripts.harness_mcp_server import APP_MIME_TYPE, APP_URI, handle_jsonrpc_message
