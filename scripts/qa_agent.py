@@ -36,9 +36,15 @@ from src.utils.harness_memory import (
     upsert_ticket_index,
     write_spec_card,
 )
-from src.utils.kb_sync import resolve_query_hint
+from src.utils.kb_sync import (
+    _DEFAULT_ENRICHMENTS_PATH,
+    _load_overlay_items,
+    _resolve_overlay_path,
+    resolve_query_hint,
+)
 from src.utils.rag_evaluator import evaluate_faithfulness_jev
-from src.utils.schemas import ErrorTicket, QaRubricRule, TaskTraceLog
+from src.utils.sanitizer import build_final_response
+from src.utils.schemas import ChunkEnrichment, ErrorTicket, QaRubricRule, TaskTraceLog
 from src.utils.trace_logger import get_trace_log_path
 
 logger = logging.getLogger(__name__)
@@ -304,6 +310,48 @@ def audit_pending_traces(
     return summary
 
 
+def _load_chunk_enrichments_map() -> Dict[str, ChunkEnrichment]:
+    enr_path = _resolve_overlay_path(None, "CHUNK_ENRICHMENTS_PATH", _DEFAULT_ENRICHMENTS_PATH)
+    return {
+        e.chunk_id: e
+        for e in _load_overlay_items(enr_path, ChunkEnrichment)
+    }
+
+
+def _find_bad_chunk_failures(
+    chunks: List[Dict[str, Any]],
+    observed_chunk_ids: Iterable[str],
+) -> List[str]:
+    failures: List[str] = []
+    if any(c.get("quarantined") for c in chunks):
+        failures.append("quarantined_chunk_returned: quarantined chunk leaked into retrieval")
+
+    flagged_ids = {str(cid) for cid in observed_chunk_ids if cid}
+    if not flagged_ids:
+        return failures
+
+    enrichments_by_id = _load_chunk_enrichments_map()
+    for c in chunks:
+        if c.get("quarantined"):
+            continue
+        cid = str(c.get("chunk_id", ""))
+        if cid not in flagged_ids:
+            continue
+        is_downranked = bool(c.get("overlay_downranked"))
+        has_inline_enrichment = bool(c.get("overlay_applied") or c.get("context_prefix"))
+        enr = enrichments_by_id.get(cid)
+        has_file_enrichment = bool(
+            enr is not None
+            and enr.context_prefix
+            and str(c.get("chunk_content", "")).startswith(enr.context_prefix.strip())
+        )
+        if not is_downranked and not has_inline_enrichment and not has_file_enrichment:
+            failures.append(
+                f"bad_chunk_unmitigated: previously flagged chunk {cid!r} returned without quarantine, downrank, or enrichment"
+            )
+    return failures
+
+
 def verify_ticket(
     ticket: ErrorTicket,
     strict: bool = True,
@@ -346,9 +394,23 @@ def verify_ticket(
             except Exception as exc:
                 failures.append(f"sql_exception: {exc}")
 
-        # Deterministic check 2: Sanitizer & rubric check on query/payload if non-strict or baseline
-        checks_run.append("deterministic_sanitizer_and_rubric")
-        failures.extend(check_sanitizer_and_layout(ticket.query))
+        # Deterministic check 2: Sanitizer & rubric check on response draft (never ticket.query)
+        is_agent_replay = strict and ticket.category in ("hallucination", "planner_loop")
+        if not is_agent_replay:
+            checks_run.append("deterministic_sanitizer_and_rubric")
+            draft_answer = (ticket.qa_findings or {}).get("final_answer")
+            checked_answer: Optional[str] = None
+            if draft_answer is not None:
+                checked_answer = build_final_response(str(draft_answer)).result
+                failures.extend(check_sanitizer_and_layout(checked_answer))
+            baseline_trace = TaskTraceLog(
+                run_id=ticket.run_id,
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                query=ticket.query,
+                failure_category=ticket.category,
+                final_answer=checked_answer,
+            )
+            failures.extend(check_rubric_rules(baseline_trace, rubric_rules))
 
         # Strict live/isolated replay checks
         if strict and ticket.category in ("retrieval_miss", "bad_chunk", "hallucination", "planner_loop"):
@@ -357,8 +419,8 @@ def verify_ticket(
                 chunks = retrieve_knowledge_chunks(ticket.query, top_k=4)
                 if not chunks:
                     failures.append(f"retrieval_empty: 0 chunks returned for {ticket.query!r}")
-                elif ticket.category == "bad_chunk" and any(c.get("quarantined") for c in chunks):
-                    failures.append("quarantined_chunk_returned: quarantined chunk leaked into retrieval")
+                elif ticket.category == "bad_chunk":
+                    failures.extend(_find_bad_chunk_failures(chunks, ticket.observed_chunk_ids))
             else:
                 checks_run.append("strict_agent_replay")
                 runner = agent_runner or _run_live_agent_turn
@@ -379,6 +441,7 @@ def verify_ticket(
                     run_id=ticket.run_id,
                     timestamp=datetime.now(timezone.utc).isoformat(),
                     query=ticket.query,
+                    failure_category=ticket.category,
                     faithfulness_score=faithfulness,
                     loop_detected=loop_detected,
                     final_answer=answer_text,

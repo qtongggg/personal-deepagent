@@ -348,6 +348,144 @@ def test_verify_ticket_hybrid_deterministic_and_strict_replay(tmp_path):
     assert res_hal_pass["passed"] is True
 
 
+def test_verify_ticket_does_not_sanitize_query_and_runs_rubric_non_strict(tmp_path):
+    from scripts.qa_agent import verify_ticket
+
+    rubric_path = tmp_path / "qa_rubric.json"
+    rubric_path.write_text(
+        json.dumps([
+            QaRubricRule(
+                rule_id="no_todo_hallucination",
+                applies_to="hallucination",
+                check_type="regex_absent",
+                pattern=r"TODO_BAD",
+                note="No TODO_BAD markers in hallucination responses",
+            ).model_dump()
+        ]),
+        encoding="utf-8",
+    )
+
+    # Legitimate user query starting with "Let me " must NOT fail sanitizer check
+    query_ticket = ErrorTicket(
+        ticket_id="err_query_let_me",
+        run_id="r_q1",
+        category="hallucination",
+        query="Let me compare React and Reflexion | detail",
+    )
+    res_non_strict = verify_ticket(query_ticket, strict=False, rubric_path=str(rubric_path))
+    assert res_non_strict["passed"] is True
+    assert "deterministic_sanitizer_and_rubric" in res_non_strict["checks_run"]
+
+    res_strict_clean = verify_ticket(
+        query_ticket,
+        strict=True,
+        rubric_path=str(rubric_path),
+        agent_runner=lambda q: {"result": "React interleaves reasoning and acting.", "faithfulness_score": 0.95},
+    )
+    assert res_strict_clean["passed"] is True
+
+    # Non-strict / non-replay categories still validate draft final_answer & category-scoped rubric
+    draft_bad_ticket = ErrorTicket(
+        ticket_id="err_draft_rubric",
+        run_id="r_q2",
+        category="hallucination",
+        query="Compare React and Reflexion",
+        qa_findings={"final_answer": "Draft response TODO_BAD"},
+    )
+    res_draft_fail = verify_ticket(draft_bad_ticket, strict=False, rubric_path=str(rubric_path))
+    assert res_draft_fail["passed"] is False
+    assert any("no_todo_hallucination" in f for f in res_draft_fail["failures"])
+
+
+def test_verify_ticket_bad_chunk_flags_unmitigated_observed_chunk_and_allows_overlays(tmp_path, monkeypatch):
+    from scripts.qa_agent import verify_ticket
+
+    rubric_path = tmp_path / "qa_rubric.json"
+    rubric_path.write_text("[]", encoding="utf-8")
+    enr_path = tmp_path / "chunk_enrichments.json"
+    enr_path.write_text(
+        json.dumps([
+            {
+                "chunk_id": "bad_1",
+                "context_prefix": "[Scope: Appendix Only]",
+                "expand_neighbors": False,
+                "downrank_for_patterns": [],
+            }
+        ]),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CHUNK_ENRICHMENTS_PATH", str(enr_path))
+
+    bad_ticket = ErrorTicket(
+        ticket_id="err_bad_real",
+        run_id="r_bad_real",
+        category="bad_chunk",
+        query="Sukuk",
+        observed_chunk_ids=["bad_1"],
+    )
+
+    # Un-quarantined, non-downranked, un-enriched bad_1 returned -> MUST FAIL
+    with patch(
+        "scripts.qa_agent.retrieve_knowledge_chunks",
+        return_value=[{"chunk_id": "bad_1", "chunk_content": "Unenriched raw bad chunk"}],
+    ):
+        res_unmitigated = verify_ticket(bad_ticket, strict=True, rubric_path=str(rubric_path))
+    assert res_unmitigated["passed"] is False
+
+    # Downranked via overlay_downranked=True -> MUST PASS
+    with patch(
+        "scripts.qa_agent.retrieve_knowledge_chunks",
+        return_value=[{"chunk_id": "bad_1", "overlay_downranked": True, "chunk_content": "bad"}],
+    ):
+        res_downranked = verify_ticket(bad_ticket, strict=True, rubric_path=str(rubric_path))
+    assert res_downranked["passed"] is True
+
+    # Enriched via chunk_enrichments context_prefix -> MUST PASS
+    with patch(
+        "scripts.qa_agent.retrieve_knowledge_chunks",
+        return_value=[{"chunk_id": "bad_1", "chunk_content": "[Scope: Appendix Only]\n\nbad"}],
+    ):
+        res_enriched = verify_ticket(bad_ticket, strict=True, rubric_path=str(rubric_path))
+    assert res_enriched["passed"] is True
+
+
+def test_verify_ticket_strict_replay_applies_category_scoped_rubric(tmp_path):
+    from scripts.qa_agent import verify_ticket
+
+    rubric_path = tmp_path / "qa_rubric.json"
+    rubric_path.write_text(
+        json.dumps([
+            QaRubricRule(
+                rule_id="planner_loop_forbid_phrase",
+                applies_to="planner_loop",
+                check_type="regex_absent",
+                pattern=r"FORBIDDEN_LOOP_TOKEN",
+                note="Category-scoped rule must run when ticket.category matches",
+            ).model_dump()
+        ]),
+        encoding="utf-8",
+    )
+
+    loop_ticket = ErrorTicket(
+        ticket_id="err_loop_cat",
+        run_id="r_loop_cat",
+        category="planner_loop",
+        query="Explain Sukuk",
+    )
+    res = verify_ticket(
+        loop_ticket,
+        strict=True,
+        rubric_path=str(rubric_path),
+        agent_runner=lambda q: {
+            "result": "Clean response except FORBIDDEN_LOOP_TOKEN here.",
+            "faithfulness_score": 0.95,
+            "loop_detected": False,
+        },
+    )
+    assert res["passed"] is False
+    assert any("planner_loop_forbid_phrase" in f for f in res["failures"])
+
+
 def test_qa_agent_cli_subcommands(tmp_path):
     from scripts.qa_agent import main
 
