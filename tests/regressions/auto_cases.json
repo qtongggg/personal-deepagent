@@ -46,7 +46,9 @@
       "self_healing_triggered"
     ],
     "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
-    "created_at": "2026-12-19T08:03:07.039349+00:00"
+    "created_at": "2026-12-19T14:06:06.911941+00:00",
+    "ticket_id": "err_20261219_080306_aafdba",
+    "resolved_layer": "prompt_rule"
   },
   {
     "trace_id": "arena_20261219_075431_e6cfc7",
