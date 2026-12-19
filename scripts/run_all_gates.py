@@ -164,6 +164,7 @@ def _run_pytest_cmd(
     temp_chroma_dir: Optional[str],
 ) -> subprocess.CompletedProcess:
     env = os.environ.copy()
+    env.pop("SELF_IMPROVE_PROGRESS_PATH", None)
     env["DISABLE_LOCAL_LAYA"] = "1"
     env["PYTHONPATH"] = repo_dir
     if temp_chroma_dir:
