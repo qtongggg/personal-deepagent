@@ -1,6 +1,8 @@
 name: Continuous Eval & Auto-Heal Draft PR
 
 on:
+  pull_request:
+    branches: [main, dev]
   schedule:
     - cron: "0 2 * * *"
   workflow_dispatch:
@@ -15,6 +17,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -24,23 +28,31 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e . pytest
+          pip install -e ".[dev]"
 
-      - name: Run full Pytest suite
+      - name: Run CI-safe L1+L2+L4 verification gates
+        env:
+          DISABLE_LOCAL_LAYA: "1"
+        run: python scripts/run_all_gates.py --ci-safe
+
+      - name: Run full Pytest suite (CI-safe, no local Chroma required)
         env:
           DISABLE_LOCAL_LAYA: "1"
         run: python -m pytest -q
 
-      - name: Run Continuous Evaluation & BugMiner
+      - name: Run QA Audit when trace log exists (schedule/manual only)
+        if: github.event_name != 'pull_request'
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
           DISABLE_LOCAL_LAYA: "1"
-        run: python scripts/continuous_eval.py --sample-size 2
+        run: |
+          if [ -f logs/agent_runs.jsonl ]; then
+            python scripts/qa_agent.py audit --include-probes
+          else
+            echo "No logs/agent_runs.jsonl in CI; skipping QA trace audit."
+          fi
 
-      - name: Attempt Loop-2 Auto-Patch & Open Draft PR on Failure
+      - name: Process next OPEN ticket to Draft PR (schedule/manual only)
+        if: github.event_name != 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -49,6 +61,10 @@ jobs:
           JEV_API_KEY: ${{ secrets.JEV_API_KEY }}
           DISABLE_LOCAL_LAYA: "1"
         run: |
-          git config user.name "personal-deepagent-bot"
-          git config user.email "bot@users.noreply.github.com"
-          python scripts/auto_heal_pr.py --base-branch dev --create-pr
+          if [ -f logs/error_tickets.jsonl ]; then
+            git config user.name "personal-deepagent-bot"
+            git config user.email "bot@users.noreply.github.com"
+            python scripts/self_improve_agent.py --base-branch dev --create-pr
+          else
+            echo "No logs/error_tickets.jsonl in CI; skipping self-improve agent."
+          fi

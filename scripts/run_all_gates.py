@@ -1,0 +1,375 @@
+"""
+scripts/run_all_gates.py
+Tier-3 L1-L4 Verification Gates for autonomous self-healing and CI:
+- L1: JSON validity (data/*.json & tests/regressions/auto_cases.json), Python AST syntax,
+      optional viewer.html inline JS check, and <= max_changed_lines diff guard on .py/.md.
+- L2: Targeted unit/overlay/QA/regression tests.
+- L3: Isolated verify_ticket(strict=True) + full pytest -q in isolated Chroma directory.
+- L4: Non-shrinking invariant check on auto_cases.json and qa_rubric.json vs base ref.
+"""
+
+import argparse
+import ast
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from typing import Any, Dict, List, Optional
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from scripts.qa_agent import verify_ticket
+from src.utils.schemas import ErrorTicket
+
+
+def _run_git(repo_dir: str, args: List[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _list_changed_files(repo_dir: str, base_ref: str) -> List[str]:
+    changed: List[str] = []
+    diff_proc = _run_git(repo_dir, ["diff", "--name-only", base_ref])
+    if diff_proc.returncode == 0:
+        changed.extend(line.strip() for line in diff_proc.stdout.splitlines() if line.strip())
+    else:
+        status_proc = _run_git(repo_dir, ["status", "--porcelain"])
+        if status_proc.returncode == 0:
+            for line in status_proc.stdout.splitlines():
+                if len(line) > 3:
+                    changed.append(line[3:].strip())
+
+    untracked = _run_git(repo_dir, ["ls-files", "--others", "--exclude-standard"])
+    if untracked.returncode == 0:
+        changed.extend(line.strip() for line in untracked.stdout.splitlines() if line.strip())
+
+    seen = set()
+    ordered: List[str] = []
+    for path in changed:
+        norm = path.replace("\\", "/")
+        if norm not in seen:
+            seen.add(norm)
+            ordered.append(norm)
+    return ordered
+
+
+def _count_py_md_changed_lines(repo_dir: str, base_ref: str) -> int:
+    total = 0
+    numstat = _run_git(repo_dir, ["diff", "--numstat", base_ref])
+    if numstat.returncode == 0:
+        for line in numstat.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) != 3:
+                continue
+            added_s, deleted_s, rel_path = parts
+            if not rel_path.lower().endswith((".py", ".md")):
+                continue
+            if added_s == "-" or deleted_s == "-":
+                continue
+            total += max(int(added_s), int(deleted_s))
+
+    untracked = _run_git(repo_dir, ["ls-files", "--others", "--exclude-standard"])
+    if untracked.returncode == 0:
+        for rel_path in untracked.stdout.splitlines():
+            rel = rel_path.strip()
+            if not rel.lower().endswith((".py", ".md")):
+                continue
+            abs_p = os.path.join(repo_dir, rel)
+            if os.path.isfile(abs_p):
+                with open(abs_p, "r", encoding="utf-8", errors="replace") as f:
+                    total += sum(1 for _ in f)
+    return total
+
+
+def _run_l1_checks(
+    repo_dir: str,
+    max_changed_lines: int,
+    base_ref: str,
+) -> Dict[str, Any]:
+    failures: List[str] = []
+
+    json_candidates = sorted(glob.glob(os.path.join(repo_dir, "data", "*.json")))
+    auto_cases_path = os.path.join(repo_dir, "tests", "regressions", "auto_cases.json")
+    if os.path.exists(auto_cases_path):
+        json_candidates.append(auto_cases_path)
+
+    for jp in json_candidates:
+        try:
+            with open(jp, "r", encoding="utf-8") as f:
+                json.load(f)
+        except Exception as exc:
+            rel = os.path.relpath(jp, repo_dir).replace("\\", "/")
+            failures.append(f"L1 invalid JSON in {rel}: {exc}")
+
+    changed_files = _list_changed_files(repo_dir, base_ref)
+    for rel in changed_files:
+        abs_p = os.path.join(repo_dir, rel)
+        if not os.path.isfile(abs_p):
+            continue
+        if rel.lower().endswith(".py"):
+            try:
+                with open(abs_p, "r", encoding="utf-8") as f:
+                    ast.parse(f.read(), filename=rel)
+            except SyntaxError as exc:
+                failures.append(f"L1 Python syntax error in {rel}: {exc}")
+        elif rel == "src/templates/viewer.html" and shutil.which("node"):
+            with open(abs_p, "r", encoding="utf-8") as f:
+                html = f.read()
+            scripts = re.findall(r"<script[^>]*>([\s\S]*?)</script>", html)
+            js_code = "\n".join(s for s in scripts if s.strip())
+            if js_code:
+                fd, tmp_js = tempfile.mkstemp(suffix=".js")
+                try:
+                    os.close(fd)
+                    with open(tmp_js, "w", encoding="utf-8") as jf:
+                        jf.write(js_code)
+                    node_proc = subprocess.run(
+                        ["node", "--check", tmp_js],
+                        capture_output=True,
+                        text=True,
+                    )
+                    if node_proc.returncode != 0:
+                        failures.append(f"L1 JS syntax error in {rel}: {node_proc.stderr.strip()}")
+                finally:
+                    if os.path.exists(tmp_js):
+                        os.remove(tmp_js)
+
+    changed_lines = _count_py_md_changed_lines(repo_dir, base_ref)
+    if changed_lines > max_changed_lines:
+        failures.append(
+            f"L1 diff guard failed: {changed_lines} changed Python/Markdown lines > {max_changed_lines}"
+        )
+
+    return {
+        "passed": len(failures) == 0,
+        "failures": failures,
+        "changed_lines": changed_lines,
+        "changed_files": changed_files,
+    }
+
+
+def _run_pytest_cmd(
+    repo_dir: str,
+    test_targets: List[str],
+    temp_chroma_dir: Optional[str],
+) -> subprocess.CompletedProcess:
+    env = os.environ.copy()
+    env["DISABLE_LOCAL_LAYA"] = "1"
+    env["PYTHONPATH"] = repo_dir
+    if temp_chroma_dir:
+        env["CHROMA_PERSIST_DIRECTORY"] = temp_chroma_dir
+        env["CHROMA_PERSIST_DIR"] = temp_chroma_dir
+
+    cmd = [sys.executable, "-m", "pytest", *test_targets, "-q"]
+    return subprocess.run(
+        cmd,
+        cwd=repo_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=240,
+    )
+
+
+def _run_l2_checks(
+    repo_dir: str,
+    run_pytest: bool,
+    temp_chroma_dir: Optional[str],
+) -> Dict[str, Any]:
+    if not run_pytest:
+        return {"passed": True, "skipped": True, "failures": []}
+
+    candidates = [
+        "tests/test_kb_overlays.py",
+        "tests/test_qa_agent.py",
+        "tests/test_regressions.py",
+    ]
+    existing = [p for p in candidates if os.path.isfile(os.path.join(repo_dir, p))]
+    if not existing:
+        return {"passed": True, "skipped": True, "failures": []}
+
+    proc = _run_pytest_cmd(repo_dir, existing, temp_chroma_dir)
+    if proc.returncode != 0:
+        tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-1000:]
+        return {"passed": False, "failures": [f"L2 targeted pytest failed: {tail}"]}
+    return {"passed": True, "failures": [], "tests": existing}
+
+
+def _run_l3_checks(
+    repo_dir: str,
+    ticket: Optional[ErrorTicket],
+    temp_chroma_dir: Optional[str],
+    agent_runner: Optional[Any],
+    run_pytest: bool,
+    ci_safe: bool,
+) -> Dict[str, Any]:
+    if ci_safe:
+        return {"passed": True, "skipped": True, "failures": []}
+
+    failures: List[str] = []
+    created_temp_chroma = False
+    chroma_to_use = temp_chroma_dir
+    if chroma_to_use is None:
+        chroma_to_use = tempfile.mkdtemp(prefix="gates_chroma_")
+        created_temp_chroma = True
+
+    orig_hints_env = os.environ.get("QUERY_HINTS_PATH")
+    orig_enr_env = os.environ.get("CHUNK_ENRICHMENTS_PATH")
+
+    try:
+        os.environ["QUERY_HINTS_PATH"] = os.path.join(repo_dir, "data", "query_hints.json")
+        os.environ["CHUNK_ENRICHMENTS_PATH"] = os.path.join(repo_dir, "data", "chunk_enrichments.json")
+
+        verify_result: Optional[Dict[str, Any]] = None
+        if ticket is not None:
+            verify_result = verify_ticket(
+                ticket,
+                strict=True,
+                chroma_dir=chroma_to_use,
+                rubric_path=os.path.join(repo_dir, "data", "qa_rubric.json"),
+                catalog_path=os.path.join(repo_dir, "data", "catalog.csv"),
+                agent_runner=agent_runner,
+            )
+            if not verify_result.get("passed", False):
+                for item in verify_result.get("failures", []):
+                    failures.append(f"L3 verify_ticket: {item}")
+
+        if run_pytest and os.path.isdir(os.path.join(repo_dir, "tests")):
+            proc = _run_pytest_cmd(repo_dir, [], chroma_to_use)
+            if proc.returncode != 0:
+                tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-1000:]
+                failures.append(f"L3 full pytest failed: {tail}")
+
+        return {
+            "passed": len(failures) == 0,
+            "failures": failures,
+            "verify_ticket": verify_result,
+        }
+    finally:
+        if orig_hints_env is not None:
+            os.environ["QUERY_HINTS_PATH"] = orig_hints_env
+        else:
+            os.environ.pop("QUERY_HINTS_PATH", None)
+        if orig_enr_env is not None:
+            os.environ["CHUNK_ENRICHMENTS_PATH"] = orig_enr_env
+        else:
+            os.environ.pop("CHUNK_ENRICHMENTS_PATH", None)
+        if created_temp_chroma and chroma_to_use and os.path.exists(chroma_to_use):
+            shutil.rmtree(chroma_to_use, ignore_errors=True)
+
+
+def _load_json_list_count(raw_text: str) -> Optional[int]:
+    try:
+        parsed = json.loads(raw_text)
+    except Exception:
+        return None
+    if not isinstance(parsed, list):
+        return None
+    return len(parsed)
+
+
+def _run_l4_checks(repo_dir: str, base_ref: str) -> Dict[str, Any]:
+    failures: List[str] = []
+    counts: Dict[str, Dict[str, int]] = {}
+
+    for rel_path in ("tests/regressions/auto_cases.json", "data/qa_rubric.json"):
+        abs_path = os.path.join(repo_dir, rel_path)
+        if os.path.isfile(abs_path):
+            with open(abs_path, "r", encoding="utf-8") as f:
+                current_count = _load_json_list_count(f.read())
+            if current_count is None:
+                failures.append(f"L4 invariant failed: {rel_path} must be a JSON array")
+                continue
+        else:
+            current_count = 0
+
+        baseline_proc = _run_git(repo_dir, ["show", f"{base_ref}:{rel_path}"])
+        if baseline_proc.returncode == 0:
+            baseline_count = _load_json_list_count(baseline_proc.stdout)
+            if baseline_count is None:
+                baseline_count = 0
+        else:
+            baseline_count = 0
+
+        counts[rel_path] = {"baseline": baseline_count, "current": current_count}
+        if current_count < baseline_count:
+            failures.append(
+                f"L4 non-shrinking invariant violated: {rel_path} shrank from {baseline_count} to {current_count}"
+            )
+
+    return {"passed": len(failures) == 0, "failures": failures, "counts": counts}
+
+
+def run_all_gates(
+    repo_dir: str,
+    ticket: Optional[ErrorTicket] = None,
+    max_changed_lines: int = 50,
+    temp_chroma_dir: Optional[str] = None,
+    tickets_base_ref: str = "HEAD",
+    agent_runner: Optional[Any] = None,
+    run_pytest: bool = True,
+    ci_safe: bool = False,
+) -> Dict[str, Any]:
+    """Run Tier-3 L1-L4 verification gates inside repo_dir and return structured pass/fail summary."""
+    abs_repo = os.path.abspath(repo_dir)
+    l1 = _run_l1_checks(abs_repo, max_changed_lines=max_changed_lines, base_ref=tickets_base_ref)
+    l2 = _run_l2_checks(abs_repo, run_pytest=run_pytest, temp_chroma_dir=temp_chroma_dir)
+    l3 = _run_l3_checks(
+        abs_repo,
+        ticket=ticket,
+        temp_chroma_dir=temp_chroma_dir,
+        agent_runner=agent_runner,
+        run_pytest=run_pytest,
+        ci_safe=ci_safe,
+    )
+    l4 = _run_l4_checks(abs_repo, base_ref=tickets_base_ref)
+
+    all_failures = l1["failures"] + l2["failures"] + l3["failures"] + l4["failures"]
+    passed = l1["passed"] and l2["passed"] and l3["passed"] and l4["passed"]
+    return {
+        "passed": passed,
+        "reason": "ok" if passed else "; ".join(all_failures),
+        "failures": all_failures,
+        "layers": {
+            "L1": l1,
+            "L2": l2,
+            "L3": l3,
+            "L4": l4,
+        },
+        "changed_lines": l1["changed_lines"],
+        "changed_files": l1["changed_files"],
+    }
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Tier-3 L1-L4 Self-Healing Verification Gates")
+    parser.add_argument("--repo-dir", default=os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+    parser.add_argument("--max-lines", type=int, default=50)
+    parser.add_argument("--base-ref", default="HEAD")
+    parser.add_argument("--chroma-dir", default=None)
+    parser.add_argument("--ci-safe", action="store_true", help="Run L1+L2+L4 without local .chroma/ or live replay")
+    parser.add_argument("--skip-pytest", action="store_true", help="Skip pytest execution (L1+L4 only)")
+    args = parser.parse_args(argv)
+
+    result = run_all_gates(
+        repo_dir=args.repo_dir,
+        max_changed_lines=args.max_lines,
+        temp_chroma_dir=args.chroma_dir,
+        tickets_base_ref=args.base_ref,
+        run_pytest=not args.skip_pytest,
+        ci_safe=args.ci_safe,
+    )
+    print(json.dumps(result, indent=2, default=str))
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
