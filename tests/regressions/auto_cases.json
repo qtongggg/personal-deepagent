@@ -7,7 +7,9 @@
       "self_healing_triggered"
     ],
     "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
-    "created_at": "2026-12-19T08:03:07.039322+00:00"
+    "created_at": "2026-12-19T14:04:37.274212+00:00",
+    "ticket_id": "err_20261219_080306_2f91b3",
+    "resolved_layer": "prompt_rule"
   },
   {
     "trace_id": "run_20261219_023512_3b19fa",
