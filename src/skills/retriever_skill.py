@@ -438,6 +438,34 @@ def retrieve_knowledge_chunks(
     return apply_chunk_overlays(ranked, query, collection=collection)
 
 
+def get_chunks_by_ids(chunk_ids: List[str], query: str = "") -> List[Dict[str, Any]]:
+    """Fetch cached chunks directly from Chroma by ID and apply quarantine/enrichment overlays."""
+    unique_ids = list(dict.fromkeys(str(cid).strip() for cid in (chunk_ids or []) if str(cid).strip()))
+    if not unique_ids:
+        return []
+    collection = _get_collection("document_knowledge")
+    res = collection.get(ids=unique_ids, include=["documents", "metadatas"])
+    docs = (res or {}).get("documents") or []
+    metas = (res or {}).get("metadatas") or [{} for _ in docs]
+    ids = (res or {}).get("ids") or []
+    by_id: Dict[str, Dict[str, Any]] = {}
+    for idx, cid in enumerate(ids):
+        meta = metas[idx] if idx < len(metas) and isinstance(metas[idx], dict) else {}
+        doc_text = str(docs[idx] or "") if idx < len(docs) else ""
+        if not doc_text:
+            continue
+        by_id[str(cid)] = {
+            "chunk_id": str(cid),
+            "document_name": meta.get("document_name", "Unknown"),
+            "header_path": meta.get("header_path", ""),
+            "chunk_content": doc_text,
+        }
+    ordered = [by_id[cid] for cid in unique_ids if cid in by_id]
+    if not ordered:
+        return []
+    return apply_chunk_overlays(ordered, query, collection=collection)
+
+
 @tool("knowledge_retriever")
 def retriever_tool(
     query: str,

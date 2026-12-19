@@ -874,3 +874,53 @@ def test_replay_preserves_full_chunks_catalog_metadata_and_greedy_budget(tmp_pat
     assert res["passed"] is True
     assert any("66.6" in c for c in captured["contexts"])
     assert any("year=2023" in c for c in captured["contexts"])
+
+
+def test_verify_ticket_uses_fast_synthesis_replay_over_cached_chroma_chunks(tmp_path, monkeypatch):
+    from langchain_core.messages import AIMessage
+    from scripts.qa_agent import verify_ticket
+    from tests.mock_model import MockChatModel
+
+    rubric_path = tmp_path / "rubric.json"
+    rubric_path.write_text("[]", encoding="utf-8")
+    cached_chunks = [
+        {
+            "chunk_id": "ICLR_2023_REACT_chunk_010",
+            "document_name": "ICLR_2023_REACT",
+            "header_path": "/EXPERIMENTS",
+            "chunk_content": "On WebShop, ReAct achieves 66.6 score and 40.0% success rate.",
+        }
+    ]
+    ticket = ErrorTicket(
+        ticket_id="err_fast_syn",
+        run_id="r_fast_syn",
+        category="hallucination",
+        query="What is ReAct's WebShop result?",
+        observed_chunk_ids=["ICLR_2023_REACT_chunk_010"],
+    )
+
+    call_count = {"n": 0}
+
+    class _CountingModel(MockChatModel):
+        def invoke(self, messages, **kwargs):
+            call_count["n"] += 1
+            return AIMessage(
+                content="ReAct achieves 66.6 score and 40.0% success rate on WebShop [ICLR_2023_REACT_chunk_010].",
+                usage_metadata={"input_tokens": 900, "output_tokens": 35, "total_tokens": 935},
+            )
+
+    model = _CountingModel(responses=["unused"])
+    monkeypatch.setattr("src.skills.retriever_skill.get_chunks_by_ids", lambda ids, query="": cached_chunks)
+    monkeypatch.setattr("src.utils.models.get_default_model", lambda: model)
+    # Must NOT invoke full multi-turn DeepAgent planner when cached observed_chunk_ids exist
+    monkeypatch.setattr("src.agent.create_deep_research_agent", lambda **_kw: (_ for _ in ()).throw(AssertionError("full agent should be skipped")))
+
+    mock_jev = FaithfulnessResult(score=1.0, total_claims=1, supported_claims=1)
+    with patch("scripts.qa_agent.evaluate_faithfulness_jev", return_value=mock_jev):
+        res = verify_ticket(ticket, strict=True, rubric_path=str(rubric_path), remediation_layer="prompt_rule")
+
+    assert res["passed"] is True
+    assert "fast_synthesis_replay" in res["checks_run"]
+    assert res["replay_mode"] == "fast_synthesis"
+    assert call_count["n"] == 1
+    assert res["tokens"] == {"prompt_tokens": 900, "completion_tokens": 35, "total_tokens": 935}

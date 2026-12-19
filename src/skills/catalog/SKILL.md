@@ -45,5 +45,5 @@ The table `catalog` is registered directly from `data/catalog.csv`:
 2. **Pure Count Queries**: When answering pure counts (e.g., "How many papers on Waqf in 2020?"), call `catalog_query` ONLY.
    - ⚡ **LATENCY GUARD**: Never call `knowledge_retriever` for count inquiries.
    - Return the direct number. If 0, state 0 explicitly without fabricating titles.
-3. **Verbatim URLs**: Every citation in the final response must include the verbatim `source_url` obtained from this catalog.
+3. **Verbatim URLs**: When a citation is grounded in catalog metadata, include the verbatim `source_url` obtained from this catalog. When the answer draws on repository knowledge chunks (e.g., paper results tables), cite those chunks by ID; do not attribute a chunk's content to catalog metadata. If the catalog query returns no matching row (e.g., `row_count = 0`), do not claim the publication exists in `data/catalog.csv`, do not invent a `source_url`, and base the answer solely on the retrieved knowledge chunks with chunk-ID citations and an explicit note that no catalog record was found.
 4. **Self-Healing SQL Recovery**: `catalog_query` automatically repairs common table/column alias mistakes (e.g. `papers` → `catalog`, `authors` → `author`). If a query still fails, read the returned `SELF-HEALING HINT` schema and retry once with valid column names.

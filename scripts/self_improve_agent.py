@@ -16,6 +16,7 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import gc
+import inspect
 import json
 import logging
 import os
@@ -449,18 +450,17 @@ def _build_query_hint_remediation(
     existing = _load_overlay_items(hints_path, QueryHint)
 
     rewritten = _derive_query_hint_terms(ticket)
+    hint_tokens: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     if model is not None:
-        resp = model.invoke([
-            HumanMessage(
-                content=(
-                    "Rewrite this search query with concise domain synonyms (single line, <= 20 words):\n"
-                    f"Query: {ticket.query}"
-                )
-            )
-        ])
+        hint_prompt = (
+            "Rewrite this search query with concise domain synonyms (single line, <= 20 words):\n"
+            f"Query: {ticket.query}"
+        )
+        resp = model.invoke([HumanMessage(content=hint_prompt)])
         raw = getattr(resp, "content", resp)
         if str(raw).strip():
             rewritten = re.sub(r"\s+", " ", str(raw)).strip()[:200]
+        hint_tokens = _extract_llm_tokens(resp, hint_prompt, str(raw or ""))
 
     hint = QueryHint(
         hint_id=f"hint_{ticket.ticket_id}",
@@ -481,6 +481,7 @@ def _build_query_hint_remediation(
         "target_file": "data/query_hints.json",
         "rewritten_query": hint.rewritten_query,
         "decision_rule": f"Use query hint '{hint.hint_id}' for retrieval queries matching '{hint.pattern[:80]}'.",
+        "tokens": hint_tokens,
     }
 
 
@@ -526,6 +527,23 @@ def _build_chunk_enrichment_remediation(
         "synced_chunks": synced,
         "decision_rule": f"Apply chunk enrichment and neighbor expansion for {', '.join(chunk_ids[:3])}.",
     }
+
+
+def _extract_llm_tokens(resp: Any, prompt_text: str, reply_text: str) -> Dict[str, int]:
+    meta = getattr(resp, "usage_metadata", None) or {}
+    if isinstance(meta, dict) and (meta.get("input_tokens") or meta.get("output_tokens")):
+        p = int(meta.get("input_tokens") or 0)
+        c = int(meta.get("output_tokens") or 0)
+        return {"prompt_tokens": p, "completion_tokens": c, "total_tokens": int(meta.get("total_tokens") or (p + c))}
+    rm = getattr(resp, "response_metadata", None) or {}
+    tu = rm.get("token_usage") if isinstance(rm, dict) else None
+    if isinstance(tu, dict) and (tu.get("prompt_tokens") or tu.get("completion_tokens")):
+        p = int(tu.get("prompt_tokens") or 0)
+        c = int(tu.get("completion_tokens") or 0)
+        return {"prompt_tokens": p, "completion_tokens": c, "total_tokens": int(tu.get("total_tokens") or (p + c))}
+    p = max(1, len(prompt_text) // 4) if prompt_text else 0
+    c = max(1, len(reply_text) // 4) if reply_text else 0
+    return {"prompt_tokens": p, "completion_tokens": c, "total_tokens": p + c}
 
 
 def _apply_model_or_rule_patch(
@@ -576,7 +594,13 @@ def _apply_model_or_rule_patch(
         if not ok:
             raise ValueError(f"Patch rejected by scope guard: {reason}")
         target_path.write_text(original.replace(target_block, repl_block, 1), encoding="utf-8")
-        return {"applied": True, "layer": layer, "target_file": reported_target, "decision_rule": rationale}
+        return {
+            "applied": True,
+            "layer": layer,
+            "target_file": reported_target,
+            "decision_rule": rationale,
+            "tokens": _extract_llm_tokens(resp, prompt, str(raw)),
+        }
 
     rule_line = f"- [{ticket.ticket_id}] For '{ticket.query.strip()[:80]}', verify claims strictly against cited chunks."
     if rule_line not in original:
@@ -777,6 +801,21 @@ def process_next_ticket(
         wt_created = True
 
         last_failure = ""
+        token_totals: Dict[str, Any] = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "replay_mode": None,
+        }
+
+        def _add_tokens(t_dict: Optional[Dict[str, Any]], replay_mode: Optional[str] = None) -> None:
+            if isinstance(t_dict, dict):
+                token_totals["prompt_tokens"] += int(t_dict.get("prompt_tokens") or 0)
+                token_totals["completion_tokens"] += int(t_dict.get("completion_tokens") or 0)
+                token_totals["total_tokens"] += int(t_dict.get("total_tokens") or 0)
+            if replay_mode:
+                token_totals["replay_mode"] = replay_mode
+
         for attempt in range(1, max_attempts + 1):
             ticket.attempts += 1
             _cleanup_temp_chroma(temp_chroma_base)
@@ -842,6 +881,7 @@ def process_next_ticket(
                 )
                 continue
 
+            _add_tokens(rem_info.get("tokens"))
             _upsert_worktree_regression_case(worktree_dir, ticket, current_layer, rem_info)
             _write_agent_progress(
                 ticket_id=ticket.ticket_id,
@@ -854,20 +894,34 @@ def process_next_ticket(
                 stage_updates={"remediate": "done"},
             )
 
-            gate_res = gate_exec(
-                worktree_dir,
-                ticket=ticket,
-                max_changed_lines=max_changed_lines,
-                temp_chroma_dir=temp_chroma_base,
-                agent_runner=agent_runner,
-                run_pytest=run_pytest,
-            )
+            gate_kwargs: Dict[str, Any] = {
+                "ticket": ticket,
+                "max_changed_lines": max_changed_lines,
+                "temp_chroma_dir": temp_chroma_base,
+                "agent_runner": agent_runner,
+                "run_pytest": run_pytest,
+            }
+            try:
+                gate_sig = inspect.signature(gate_exec)
+                if "remediation_layer" in gate_sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in gate_sig.parameters.values()
+                ):
+                    gate_kwargs["remediation_layer"] = current_layer
+            except (TypeError, ValueError):
+                pass
+
+            gate_res = gate_exec(worktree_dir, **gate_kwargs)
+            v_info = ((gate_res.get("layers") or {}).get("L3") or {}).get("verify_ticket") or {}
+            if isinstance(v_info, dict):
+                _add_tokens(v_info.get("tokens"), replay_mode=v_info.get("replay_mode"))
 
             if not gate_res.get("passed", False):
                 last_failure = str(gate_res.get("reason") or "L1-L4 gates failed")
                 continue
 
             # Gates passed: update Tier-1/Tier-2 memory inside worktree before committing
+            if token_totals["total_tokens"] > 0 or token_totals["replay_mode"]:
+                ticket.qa_findings = {**(ticket.qa_findings or {}), "self_heal_tokens": dict(token_totals)}
             wt_memory_dir = os.path.join(worktree_dir, "memory")
             decision_rule = rem_info.get(
                 "decision_rule",
@@ -907,12 +961,14 @@ def process_next_ticket(
             ticket.commit_sha = commit_sha or None
 
             if not create_pr:
+                keep_branch = True
                 _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
+                tok_msg = f" · {token_totals['total_tokens']:,} tok" if token_totals["total_tokens"] > 0 else ""
                 _write_agent_progress(
                     ticket_id=ticket.ticket_id,
                     status="done",
                     current_stage="finish",
-                    detail=f"VERIFIED {ticket.ticket_id} on branch {branch_name} ({str(ticket.commit_sha or '')[:7]})",
+                    detail=f"VERIFIED {ticket.ticket_id} on branch {branch_name} ({str(ticket.commit_sha or '')[:7]}){tok_msg}",
                     layer=current_layer,
                     attempt=ticket.attempts,
                     max_attempts=max_attempts,
@@ -927,6 +983,7 @@ def process_next_ticket(
                     "pr_url": None,
                     "memory_updated": True,
                     "worktree_cleaned": True,
+                    "tokens": dict(token_totals),
                 }
 
             layers = gate_res.get("layers") or {}
@@ -1001,6 +1058,8 @@ def process_next_ticket(
             keep_branch = True
             ticket.pr_url = pr_url
             ticket.status = "PR_OPEN"
+            if token_totals["total_tokens"] > 0 or token_totals["replay_mode"]:
+                ticket.qa_findings = {**(ticket.qa_findings or {}), "self_heal_tokens": dict(token_totals)}
             _update_ticket_record(tickets_path, ticket, host_sync_memory_dir)
             _write_agent_progress(
                 ticket_id=ticket.ticket_id,
@@ -1021,7 +1080,11 @@ def process_next_ticket(
                 "pr_url": pr_url,
                 "memory_updated": True,
                 "worktree_cleaned": True,
+                "tokens": dict(token_totals),
             }
+
+        if token_totals["total_tokens"] > 0 or token_totals["replay_mode"]:
+            ticket.qa_findings = {**(ticket.qa_findings or {}), "self_heal_tokens": dict(token_totals)}
 
         if memory_is_outside_repo:
             append_progress(
