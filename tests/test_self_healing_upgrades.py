@@ -287,3 +287,60 @@ def test_format_evidence_digest_preserves_multi_paper_chunks():
     chunks = [{"chunk_id": f"DOC_chunk_{i:03d}", "document_name": "DOC", "header_path": "SEC", "chunk_content": f"Tok {i} " + ("x" * 700)} for i in range(18)]
     digest = format_evidence_digest(chunks)
     assert "DOC_chunk_000" in digest and "DOC_chunk_017" in digest
+
+
+def test_self_healing_skips_high_score_minor_extrapolation_but_catches_contradiction():
+    """Score >= 0.90 without direct_contradiction passes cleanly; direct_contradiction still heals."""
+    from unittest.mock import MagicMock
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from src.utils.rag_evaluator import ClaimVerification, FaithfulnessResult
+    from src.utils.self_healing import run_closed_loop_self_healing
+
+    msgs = [
+        HumanMessage(content="Compare ReAct and Act"),
+        ToolMessage(name="knowledge_retriever", tool_call_id="c1", content='[{"chunk_id":"c1","document_name":"D","chunk_content":"ReAct 41 vs Act 41"}]'),
+    ]
+    model_clean = MagicMock()
+    model_clean._llm_type = "openai-chat"
+    minor_extrap = FaithfulnessResult(
+        score=0.958,
+        total_claims=24,
+        supported_claims=23,
+        unsupported_claims=[ClaimVerification(statement="Summary note", supported=False, reason="extrap", category="subtle_extrapolation")],
+    )
+    out_clean = run_closed_loop_self_healing(
+        query="Compare ReAct and Act",
+        user_prompt="Compare ReAct and Act",
+        raw_text="Let me synthesize this.\nReAct scored 41.",
+        messages=msgs,
+        agent=None,
+        model=model_clean,
+        max_healing_retries=1,
+        audit_fn=lambda txt, ctx, m: minor_extrap,
+    )
+    assert out_clean.self_healing_applied is False
+    assert model_clean.invoke.call_count == 0
+    assert not out_clean.final_text.startswith("Let me synthesize")
+
+    model_heal = MagicMock()
+    model_heal._llm_type = "openai-chat"
+    model_heal.invoke.return_value = AIMessage(content="ReAct and Act both score 41 on Pick 2.")
+    contradiction = FaithfulnessResult(
+        score=0.913,
+        total_claims=23,
+        supported_claims=21,
+        unsupported_claims=[ClaimVerification(statement="Act beats ReAct (41 vs 41)", supported=False, reason="contra", category="direct_contradiction")],
+    )
+    out_healed = run_closed_loop_self_healing(
+        query="Compare ReAct and Act",
+        user_prompt="Compare ReAct and Act",
+        raw_text="Act beats ReAct on Pick 2.",
+        messages=msgs,
+        agent=None,
+        model=model_heal,
+        max_healing_retries=1,
+        audit_fn=lambda txt, ctx, m: contradiction if "beats" in txt else FaithfulnessResult(score=1.0, total_claims=1, supported_claims=1, unsupported_claims=[]),
+    )
+    assert out_healed.self_healing_applied is True
+    assert model_heal.invoke.call_count == 1
+    assert out_healed.faithfulness_score == 1.0

@@ -158,3 +158,23 @@ def test_extract_atomic_statements_deterministic_default_and_tables(monkeypatch)
     assert any("ReAct interleaves reasoning traces" in c for c in claims)
     assert any("Method: ReAct; Benchmark: WebShop; Score: 40.0%" in c for c in claims)
     assert not any("https://arxiv.org" in c for c in claims)
+
+
+def test_long_comparative_table_splits_per_column_and_pins_catalog():
+    """Long multi-paper rows split per paper cell, and catalog metadata stays pinned first."""
+    from src.utils.rag_evaluator import _select_context_for_claims, extract_atomic_statements
+
+    long_md = (
+        "| Dimension | ReAct | Toolformer |\n"
+        "|---|---|---|\n"
+        "| API surface | Interleaved Wikipedia search[entity], lookup[string], finish[answer] over external environment steps. | "
+        "Inline self-supervised API calls for QA, Calculator, MT, WikiSearch, and Calendar during text decoding. |\n"
+    )
+    claims = extract_atomic_statements(long_md)
+    assert any("Dimension (API surface): ReAct —" in c for c in claims)
+    assert any("Dimension (API surface): Toolformer —" in c for c in claims)
+
+    heavy_chunks = [("chunk " * 1200) + str(i) for i in range(6)]
+    catalog_ctx = "[Catalog Metadata]\nICLR_2023_REACT | Yao et al. | 2023 | https://arxiv.org/abs/2210.03629"
+    packed = _select_context_for_claims(["Yao et al. 2023"], heavy_chunks + [catalog_ctx], max_ctx_chars=8000)
+    assert packed.startswith("[Catalog Metadata]")
