@@ -885,3 +885,172 @@ def test_upsert_worktree_regression_case_runs_before_gates_and_preserves_mock_ch
     assert gate_observations["entry"]["ticket_id"] == "err_pre_gate"
     assert gate_observations["entry"]["resolved_layer"] == "chunk_enrichment"
     assert gate_observations["entry"]["mock_chunks"] == real_chunks
+
+
+def test_process_next_ticket_groups_same_root_cause_and_verifies_together(tmp_path):
+    """Same-root-cause OPEN tickets must be solved with ONE unified patch and verified together."""
+    from scripts.self_improve_agent import load_error_tickets, process_next_ticket
+
+    repo = _init_mini_repo(tmp_path / "repo")
+    tickets_path = tmp_path / "tickets.jsonl"
+    t1 = ErrorTicket(
+        ticket_id="err_grp_1",
+        run_id="run_g1",
+        status="OPEN",
+        category="hallucination",
+        query="What is ReAct?",
+        created_at="2026-12-19T01:00:00Z",
+    )
+    t2 = ErrorTicket(
+        ticket_id="err_grp_2",
+        run_id="run_g2",
+        status="OPEN",
+        category="hallucination",
+        query="What is Toolformer?",
+        created_at="2026-12-19T01:05:00Z",
+    )
+    t3 = ErrorTicket(
+        ticket_id="err_other",
+        run_id="run_o1",
+        status="OPEN",
+        category="retrieval_miss",
+        query="Unrelated search miss",
+        created_at="2026-12-19T01:10:00Z",
+    )
+    _write_tickets(tickets_path, [t1, t2, t3])
+
+    dry = process_next_ticket(
+        tickets_path=str(tickets_path),
+        repo_root=str(repo),
+        memory_dir=str(repo / "memory"),
+        dry_run=True,
+    )
+    assert dry["final_status"] == "DRY_RUN_READY"
+    assert dry["ticket_ids"] == ["err_grp_1", "err_grp_2"]
+    assert dry["group_size"] == 2
+
+    prompt_calls = []
+
+    class _UnifiedPatchModel(MockChatModel):
+        def invoke(self, messages, **kwargs):
+            prompt_calls.append(messages[0].content)
+            return super().invoke(messages, **kwargs)
+
+    model = _UnifiedPatchModel(
+        responses=[
+            json.dumps({
+                "target": "- Always cite verified sources.",
+                "replacement": "- Always cite verified sources and never fabricate ungrounded claims.",
+                "rationale": "Unified anti-fabrication invariant across grouped hallucination tickets.",
+            })
+        ]
+    )
+    gate_seen = {}
+
+    def spy_gates(repo_dir, **kwargs):
+        gate_seen["tickets"] = [t.ticket_id for t in (kwargs.get("tickets") or [])]
+        return {
+            "passed": True,
+            "reason": "ok",
+            "layers": {"L3": {"verify_ticket": {"replay_mode": "fast_synthesis", "tokens": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}}}},
+        }
+
+    res = process_next_ticket(
+        tickets_path=str(tickets_path),
+        repo_root=str(repo),
+        memory_dir=str(tmp_path / "mem"),
+        create_pr=False,
+        model=model,
+        gates_runner=spy_gates,
+    )
+
+    assert res["final_status"] == "VERIFIED"
+    assert res["group_size"] == 2
+    assert res["verified_ticket_ids"] == ["err_grp_1", "err_grp_2"]
+    assert len(prompt_calls) == 1
+    assert "err_grp_1" in prompt_calls[0] and "err_grp_2" in prompt_calls[0]
+    assert gate_seen["tickets"] == ["err_grp_1", "err_grp_2"]
+
+    saved = {t.ticket_id: t for t in load_error_tickets(str(tickets_path))}
+    assert saved["err_grp_1"].status == "VERIFIED"
+    assert saved["err_grp_2"].status == "VERIFIED"
+    assert saved["err_grp_1"].commit_sha == saved["err_grp_2"].commit_sha
+    assert saved["err_grp_2"].qa_findings["grouped_with"] == ["err_grp_1"]
+    assert saved["err_other"].status == "OPEN"
+
+
+def test_grouped_failure_releases_siblings_back_to_open(tmp_path):
+    """When a grouped fix fails gates, only the lead becomes NEEDS_HUMAN and siblings stay OPEN."""
+    from scripts.self_improve_agent import load_error_tickets, process_next_ticket
+
+    repo = _init_mini_repo(tmp_path / "repo")
+    tickets_path = tmp_path / "tickets.jsonl"
+    s1 = ErrorTicket(
+        ticket_id="err_fail_1",
+        run_id="r_f1",
+        status="OPEN",
+        category="hallucination",
+        query="Query 1",
+        created_at="2026-12-19T02:00:00Z",
+    )
+    s2 = ErrorTicket(
+        ticket_id="err_fail_2",
+        run_id="r_f2",
+        status="OPEN",
+        category="hallucination",
+        query="Query 2",
+        created_at="2026-12-19T02:05:00Z",
+    )
+    _write_tickets(tickets_path, [s1, s2])
+
+    res = process_next_ticket(
+        tickets_path=str(tickets_path),
+        repo_root=str(repo),
+        memory_dir=str(tmp_path / "mem"),
+        gates_runner=lambda *a, **kw: {"passed": False, "reason": "simulated L3 fail"},
+    )
+    assert res["final_status"] == "NEEDS_HUMAN"
+    saved = {t.ticket_id: t for t in load_error_tickets(str(tickets_path))}
+    assert saved["err_fail_1"].status == "NEEDS_HUMAN"
+    assert saved["err_fail_2"].status == "OPEN"
+    assert saved["err_fail_2"].attempts == 0
+
+
+def test_run_all_gates_l3_verifies_all_grouped_tickets_and_aggregates_tokens(tmp_path, monkeypatch):
+    """run_all_gates L3 must verify every ticket in tickets[] and aggregate tokens cleanly."""
+    from scripts.run_all_gates import run_all_gates
+
+    repo = _init_mini_repo(tmp_path / "repo")
+    t1 = ErrorTicket(ticket_id="g1", run_id="rg1", status="OPEN", category="hallucination", query="Q1")
+    t2 = ErrorTicket(ticket_id="g2", run_id="rg2", status="OPEN", category="hallucination", query="Q2")
+
+    verified = []
+
+    def fake_verify(ticket, **kwargs):
+        verified.append(ticket.ticket_id)
+        return {
+            "ticket_id": ticket.ticket_id,
+            "passed": True,
+            "failures": [],
+            "checks_run": ["fast_synthesis_replay"],
+            "replay_mode": "fast_synthesis",
+            "tokens": {"prompt_tokens": 500, "completion_tokens": 50, "total_tokens": 550},
+        }
+
+    monkeypatch.setattr("scripts.run_all_gates.verify_ticket", fake_verify)
+    monkeypatch.setattr(
+        "scripts.run_all_gates._run_verify_ticket_subprocess",
+        lambda **kw: fake_verify(kw["ticket"]),
+    )
+    res = run_all_gates(
+        str(repo),
+        ticket=t1,
+        tickets=[t1, t2],
+        run_pytest=False,
+        ci_safe=False,
+    )
+    assert res["passed"] is True
+    assert verified == ["g1", "g2"]
+    v_info = res["layers"]["L3"]["verify_ticket"]
+    assert v_info["tokens"] == {"prompt_tokens": 1000, "completion_tokens": 100, "total_tokens": 1100}
+    assert v_info["replay_mode"] == "fast_synthesis"

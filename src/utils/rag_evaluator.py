@@ -121,7 +121,16 @@ def _split_claims_deterministic(clean_text: str) -> List[str]:
                 if cells[i]
             ]
             row_claim = "; ".join(pairs)
-            if len(row_claim) >= 20:
+            if len(row_claim) > 160 and len(pairs) > 1:
+                row_topic = f"{table_headers[0]} ({cells[0]}): " if table_headers and cells and cells[0] else ""
+                for i in range(1, min(len(table_headers), len(cells))):
+                    cell_txt = cells[i].strip()
+                    if not cell_txt:
+                        continue
+                    cell_claim = f"{row_topic}{table_headers[i]} — {cell_txt}"
+                    if len(cell_claim) >= 20:
+                        statements.append(cell_claim)
+            elif len(row_claim) >= 20:
                 statements.append(row_claim)
             continue
 
@@ -201,21 +210,26 @@ def _select_context_for_claims(
     non_empty_contexts: List[str],
     max_ctx_chars: int,
 ) -> str:
-    """Rank deduplicated contexts by lexical overlap with claims and pack full chunks within budget."""
+    """Rank deduplicated contexts by lexical overlap with claims and pin catalog metadata first."""
     unique_contexts = list(dict.fromkeys(c.strip() for c in non_empty_contexts if c and c.strip()))
     if not unique_contexts:
         return ""
+    catalog_ctxs = [c for c in unique_contexts if c.startswith("[Catalog Metadata]")]
+    chunk_ctxs = [c for c in unique_contexts if not c.startswith("[Catalog Metadata]")]
+
     claim_tokens = set(re.findall(r"\b\w{3,}\b", " ".join(claims_batch).lower()))
-    if claim_tokens and len(unique_contexts) > 1:
+    if claim_tokens and len(chunk_ctxs) > 1:
         scored_contexts = []
-        for idx, ctx in enumerate(unique_contexts):
+        for idx, ctx in enumerate(chunk_ctxs):
             ctx_tokens = set(re.findall(r"\b\w{3,}\b", ctx.lower()))
             overlap = len(claim_tokens & ctx_tokens)
             scored_contexts.append((overlap, -idx, ctx))
         scored_contexts.sort(reverse=True)
-        ordered = [item[2] for item in scored_contexts]
+        ordered_chunks = [item[2] for item in scored_contexts]
     else:
-        ordered = unique_contexts
+        ordered_chunks = chunk_ctxs
+
+    ordered = catalog_ctxs + ordered_chunks
 
     selected: List[str] = []
     remaining = max_ctx_chars

@@ -320,11 +320,12 @@ def _tool_run_qa_audit(args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _tool_run_self_improve(args: Dict[str, Any]) -> Dict[str, Any]:
-    from scripts.self_improve_agent import _init_default_model, diagnose_fault_layer, process_next_ticket
+    from scripts.self_improve_agent import _init_default_model, group_open_tickets, process_next_ticket
 
     dry_run = bool(args.get("dry_run", True))
     create_pr = bool(args.get("create_pr", False))
     background = bool(args.get("background", False))
+    group_similar = bool(args.get("group_similar", True))
     base_branch = str(args.get("base_branch") or "dev")
     max_attempts = max(1, min(int(args.get("max_attempts", 2) or 2), 3))
 
@@ -334,19 +335,25 @@ def _tool_run_self_improve(args: Dict[str, Any]) -> Dict[str, Any]:
 
     if background and not dry_run:
         existing = load_error_tickets(tickets_path)
-        open_candidates = [
-            (idx, t) for idx, t in enumerate(existing) if (t.status or "").strip().upper() == "OPEN"
-        ]
-        if not open_candidates:
+        clusters = group_open_tickets(
+            tickets_path=tickets_path,
+            cards_dir=cards_dir,
+            memory_dir=mem_dir,
+            repo_root=REPO_ROOT,
+            max_group_size=5 if group_similar else 1,
+        )
+        if not clusters:
             in_prog = [t for t in existing if (t.status or "").strip().upper() == "IN_PROGRESS"]
             if in_prog:
                 return {"ticket_id": in_prog[0].ticket_id, "final_status": "ALREADY_RUNNING"}
             return {"final_status": "NO_OPEN_TICKETS"}
 
-        _, preview = min(open_candidates, key=lambda item: (item[1].created_at or "", item[0]))
-        card_file = Path(cards_dir) / f"{preview.ticket_id}.md"
-        card_text = card_file.read_text(encoding="utf-8") if card_file.exists() else ""
-        layer = diagnose_fault_layer(card_text, preview, load_decisions(mem_dir))
+        first_cluster = clusters[0]
+        preview_list = first_cluster["tickets"]
+        preview = preview_list[0]
+        preview_ids = [t.ticket_id for t in preview_list]
+        layer = first_cluster["key"][0]
+        group_label = f"{preview.ticket_id} (+{len(preview_list) - 1} sibling)" if len(preview_list) > 1 else preview.ticket_id
 
         logs_dir = Path(tickets_path).resolve().parent
         logs_dir.mkdir(parents=True, exist_ok=True)
@@ -358,7 +365,7 @@ def _tool_run_self_improve(args: Dict[str, Any]) -> Dict[str, Any]:
                     "ticket_id": preview.ticket_id,
                     "status": "running",
                     "current_stage": "claim",
-                    "detail": f"Launching Agent 3 on {preview.ticket_id} (layer={layer})...",
+                    "detail": f"Launching Agent 3 on {group_label} (layer={layer})...",
                     "layer": layer,
                     "attempt": 0,
                     "max_attempts": max_attempts,
@@ -391,6 +398,8 @@ def _tool_run_self_improve(args: Dict[str, Any]) -> Dict[str, Any]:
         ]
         if create_pr:
             cmd.append("--create-pr")
+        if not group_similar:
+            cmd.append("--no-group")
 
         child_env = os.environ.copy()
         child_env["SELF_IMPROVE_PROGRESS_PATH"] = str(prog_file)
@@ -406,6 +415,8 @@ def _tool_run_self_improve(args: Dict[str, Any]) -> Dict[str, Any]:
             )
         return {
             "ticket_id": preview.ticket_id,
+            "ticket_ids": preview_ids,
+            "group_size": len(preview_ids),
             "final_status": "STARTED",
             "layer": layer,
             "pid": proc.pid,
@@ -424,6 +435,7 @@ def _tool_run_self_improve(args: Dict[str, Any]) -> Dict[str, Any]:
         base_branch=base_branch,
         max_attempts=max_attempts,
         model=model,
+        group_similar=group_similar,
     )
 
 
@@ -567,6 +579,7 @@ _TOOLS: List[Dict[str, Any]] = [
                 "create_pr": {"type": "boolean", "description": "Push verified branch and open Draft PR on GitHub (default false).", "default": False},
                 "base_branch": {"type": "string", "description": "Git base branch to branch worktree from (default dev).", "default": "dev"},
                 "max_attempts": {"type": "integer", "description": "Max repair attempts inside worktree (default 2).", "default": 2},
+                "group_similar": {"type": "boolean", "description": "Group OPEN tickets sharing the same root cause into one unified fix (default true).", "default": True},
                 "background": {"type": "boolean", "description": "Launch worktree fix asynchronously and return STARTED immediately to avoid MCP 60s tool timeouts (default false).", "default": False},
             },
             "additionalProperties": False,

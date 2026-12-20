@@ -306,6 +306,7 @@ def _run_l3_checks(
     run_pytest: bool,
     ci_safe: bool,
     remediation_layer: Optional[str] = None,
+    tickets: Optional[List[ErrorTicket]] = None,
 ) -> Dict[str, Any]:
     if ci_safe:
         return {"passed": True, "skipped": True, "failures": []}
@@ -325,31 +326,62 @@ def _run_l3_checks(
         os.environ["CHUNK_ENRICHMENTS_PATH"] = os.path.join(repo_dir, "data", "chunk_enrichments.json")
 
         verify_result: Optional[Dict[str, Any]] = None
-        if ticket is not None:
-            _emit_gate_progress("l3_replay", "active", f"L3: live agent replay for {ticket.ticket_id} ({ticket.query[:48]})...")
-            if agent_runner is None and Path(repo_dir).resolve() != Path.cwd().resolve():
-                verify_result = _run_verify_ticket_subprocess(
-                    repo_dir=repo_dir,
-                    ticket=ticket,
-                    chroma_dir=chroma_to_use,
-                    remediation_layer=remediation_layer,
+        verify_list = list(tickets) if tickets else ([ticket] if ticket is not None else [])
+        per_ticket_verify: List[Dict[str, Any]] = []
+        if verify_list:
+            agg_tokens = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+            replay_modes: List[str] = []
+            for idx_t, target_t in enumerate(verify_list, 1):
+                prefix_lbl = f"[{idx_t}/{len(verify_list)}] " if len(verify_list) > 1 else ""
+                _emit_gate_progress(
+                    "l3_replay",
+                    "active",
+                    f"L3: live agent replay {prefix_lbl}for {target_t.ticket_id} ({target_t.query[:44]})...",
                 )
-            else:
-                verify_result = verify_ticket(
-                    ticket,
-                    strict=True,
-                    chroma_dir=chroma_to_use,
-                    rubric_path=os.path.join(repo_dir, "data", "qa_rubric.json"),
-                    catalog_path=os.path.join(repo_dir, "data", "catalog.csv"),
-                    agent_runner=agent_runner,
-                    remediation_layer=remediation_layer,
-                )
-            if not verify_result.get("passed", False):
-                for item in verify_result.get("failures", []):
-                    failures.append(f"L3 verify_ticket: {item}")
+                if agent_runner is None and Path(repo_dir).resolve() != Path.cwd().resolve():
+                    cur_res = _run_verify_ticket_subprocess(
+                        repo_dir=repo_dir,
+                        ticket=target_t,
+                        chroma_dir=chroma_to_use,
+                        remediation_layer=remediation_layer,
+                    )
+                else:
+                    cur_res = verify_ticket(
+                        target_t,
+                        strict=True,
+                        chroma_dir=chroma_to_use,
+                        rubric_path=os.path.join(repo_dir, "data", "qa_rubric.json"),
+                        catalog_path=os.path.join(repo_dir, "data", "catalog.csv"),
+                        agent_runner=agent_runner,
+                        remediation_layer=remediation_layer,
+                    )
+                per_ticket_verify.append(cur_res)
+                t_tok = cur_res.get("tokens") if isinstance(cur_res, dict) else None
+                if isinstance(t_tok, dict):
+                    agg_tokens["prompt_tokens"] += int(t_tok.get("prompt_tokens") or 0)
+                    agg_tokens["completion_tokens"] += int(t_tok.get("completion_tokens") or 0)
+                    agg_tokens["total_tokens"] += int(t_tok.get("total_tokens") or 0)
+                rm = cur_res.get("replay_mode") if isinstance(cur_res, dict) else None
+                if rm and rm not in replay_modes:
+                    replay_modes.append(str(rm))
+                if not cur_res.get("passed", False):
+                    tag = f" ({target_t.ticket_id})" if len(verify_list) > 1 else ""
+                    for item in cur_res.get("failures", []):
+                        failures.append(f"L3 verify_ticket{tag}: {item}")
+
+            lead_res = dict(per_ticket_verify[0]) if per_ticket_verify else {"passed": True, "failures": []}
+            if len(verify_list) > 1:
+                lead_res["passed"] = all(bool(r.get("passed", False)) for r in per_ticket_verify)
+                lead_res["failures"] = [f for r in per_ticket_verify for f in (r.get("failures") or [])]
+                lead_res["tokens"] = agg_tokens
+                lead_res["replay_mode"] = ",".join(replay_modes) if replay_modes else lead_res.get("replay_mode")
+                lead_res["per_ticket"] = per_ticket_verify
+            verify_result = lead_res
+            if not lead_res.get("passed", False):
                 _emit_gate_progress("l3_replay", "failed", "; ".join(failures[:2])[:180])
             else:
-                _emit_gate_progress("l3_replay", "done", f"L3 live replay passed for {ticket.ticket_id}")
+                ids_txt = ", ".join(t.ticket_id for t in verify_list)
+                _emit_gate_progress("l3_replay", "done", f"L3 live replay passed for {ids_txt}")
         else:
             _emit_gate_progress("l3_replay", "done", "L3 replay skipped (no ticket)")
 
@@ -458,6 +490,7 @@ def run_all_gates(
     run_pytest: bool = True,
     ci_safe: bool = False,
     remediation_layer: Optional[str] = None,
+    tickets: Optional[List[ErrorTicket]] = None,
 ) -> Dict[str, Any]:
     """Run Tier-3 L1-L4 verification gates inside repo_dir and return structured pass/fail summary."""
     abs_repo = os.path.abspath(repo_dir)
@@ -485,10 +518,12 @@ def run_all_gates(
         }
         try:
             l3_sig = inspect.signature(_run_l3_checks)
-            if "remediation_layer" in l3_sig.parameters or any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in l3_sig.parameters.values()
-            ):
+            l3_params = l3_sig.parameters
+            has_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in l3_params.values())
+            if "remediation_layer" in l3_params or has_kw:
                 l3_kwargs["remediation_layer"] = remediation_layer
+            if tickets is not None and ("tickets" in l3_params or has_kw):
+                l3_kwargs["tickets"] = tickets
         except (TypeError, ValueError):
             if remediation_layer is not None:
                 l3_kwargs["remediation_layer"] = remediation_layer

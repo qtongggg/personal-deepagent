@@ -4,6 +4,25 @@ from src.config import get_settings
 from src.utils.schemas import AgentResponse, ReferenceItem
 
 
+_LEADING_MONOLOGUE_SENTENCE_RE = re.compile(
+    r"^(?:Let me |I now have |I have sufficient |I will now |I'll now |Now let me )(?:[^.\n]*\.\s*|[^\n]*$)"
+)
+
+
+def strip_leading_monologue(markdown_text: str) -> str:
+    """Remove accidental leading planning/preamble sentences before synthesis."""
+    if not markdown_text:
+        return markdown_text
+    cleaned = markdown_text
+    for _ in range(4):
+        trimmed = cleaned.lstrip()
+        m = _LEADING_MONOLOGUE_SENTENCE_RE.match(trimmed)
+        if not m:
+            break
+        cleaned = trimmed[m.end() :]
+    return cleaned.lstrip("\n") if cleaned != markdown_text else markdown_text
+
+
 def sanitize_table_pipes(markdown_text: str) -> str:
     """Sanitize unescaped pipe characters in markdown table cells to prevent column drift."""
     lines = markdown_text.split("\n")
@@ -133,7 +152,8 @@ def build_final_response(
                     if ascii_s:
                         catalog_lookup[ascii_s] = url
 
-    clean_text = sanitize_table_pipes(text)
+    clean_text = strip_leading_monologue(text)
+    clean_text = sanitize_table_pipes(clean_text)
     clean_text = restore_verbatim_catalog_urls(clean_text, catalog_lookup)
 
     references: List[ReferenceItem] = []

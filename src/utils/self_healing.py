@@ -155,11 +155,11 @@ def detect_tool_loop(messages: List[Any], repeat_threshold: int = 3) -> bool:
     return False
 
 
-def format_evidence_digest(observed_chunks: List[Dict[str, Any]], max_chars: int = 8000) -> str:
+def format_evidence_digest(observed_chunks: List[Dict[str, Any]], max_chars: int = 24000) -> str:
     """Format retrieved chunks into a compact evidence block preserved across healing turns."""
     if not observed_chunks:
         return ""
-    per_chunk = max(400, max_chars // len(observed_chunks))
+    per_chunk = max(800, max_chars // len(observed_chunks))
     blocks: List[str] = []
     for c in observed_chunks:
         doc = c.get("document_name", "Unknown")
@@ -413,6 +413,11 @@ def run_closed_loop_self_healing(
                 logger.debug(f"Non-RAG relevance check skipped: {exc}")
         return outcome
 
+    from src.utils.sanitizer import strip_leading_monologue
+
+    raw_text = strip_leading_monologue(raw_text)
+    outcome.final_text = raw_text
+
     # RAG turn: Faithfulness verification + closed-loop healing
     t_init_eval = time.perf_counter()
     initial_faith = evaluator(raw_text, contexts, model)
@@ -440,7 +445,14 @@ def run_closed_loop_self_healing(
         )
     )
 
-    if initial_faith.score >= faithfulness_threshold and not initial_faith.unsupported_claims:
+    has_contradiction = any(
+        getattr(c, "category", None) == "direct_contradiction"
+        for c in (initial_faith.unsupported_claims or [])
+    )
+    if initial_faith.score >= faithfulness_threshold and (
+        not initial_faith.unsupported_claims
+        or (initial_faith.score >= 0.90 and not has_contradiction)
+    ):
         outcome.verified_by_decision_engine = True
         outcome.stage_events.append(StageEvent(fn="verification_gate", detail="Draft 1 passed cleanly; no rewrite needed"))
         return outcome
