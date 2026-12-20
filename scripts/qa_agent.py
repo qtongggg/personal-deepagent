@@ -462,6 +462,16 @@ def audit_pending_traces(
                     continue
 
                 ticket_id = f"err_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+                qa_payload: Dict[str, Any] = {
+                    "reason": "; ".join(reasons),
+                    "reasons": reasons,
+                    "faithfulness_score": trace.faithfulness_score,
+                    "self_healing_applied": trace.self_healing_applied,
+                    "status": trace.status,
+                }
+                trace_flagged = list(getattr(trace, "flagged_claims", None) or [])
+                if trace_flagged:
+                    qa_payload["flagged_claims"] = trace_flagged[:6]
                 ticket = ErrorTicket(
                     ticket_id=ticket_id,
                     run_id=trace.run_id,
@@ -470,13 +480,7 @@ def audit_pending_traces(
                     query=trace.query,
                     observed_chunk_ids=observed_ids,
                     tool_calls=[tc.model_dump() for tc in trace.tool_calls],
-                    qa_findings={
-                        "reason": "; ".join(reasons),
-                        "reasons": reasons,
-                        "faithfulness_score": trace.faithfulness_score,
-                        "self_healing_applied": trace.self_healing_applied,
-                        "status": trace.status,
-                    },
+                    qa_findings=qa_payload,
                     created_at=datetime.now(timezone.utc).isoformat(),
                 )
 

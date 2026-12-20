@@ -212,10 +212,30 @@ def diagnose_fault_layer(
             return "chunk_enrichment"
         return "query_hint"
     if cat in ("hallucination", "planner_loop"):
-        if any(k in combined for k in ("traceback", "syntaxerror", "exception", "sanitizer_bug")):
+        if any(
+            k in combined
+            for k in (
+                "traceback",
+                "syntaxerror",
+                "exception",
+                "sanitizer_bug",
+                "sanitizer_leaked_monologue",
+                "sanitizer_escaped_pipe",
+                "layout_table_pipe_mismatch",
+            )
+        ):
             return "code_patch"
         return "prompt_rule"
     return "prompt_rule"
+
+
+def _resolve_code_patch_target(ticket: ErrorTicket, spec_card_text: str) -> str:
+    combined = f"{spec_card_text}\n{json.dumps(ticket.qa_findings or {}, default=str)}".lower()
+    if "bug_miner" in combined or "false_positive" in combined:
+        return "src/utils/bug_miner.py"
+    if "rag_evaluator" in combined:
+        return "src/utils/rag_evaluator.py"
+    return _CODE_TARGET_MAP.get(ticket.category, "src/utils/sanitizer.py")
 
 
 def _load_spec_card_text(resolved_cards_dir: str, ticket: ErrorTicket) -> str:
@@ -240,7 +260,7 @@ def _resolve_ticket_root_cause_key(
     elif layer == "prompt_rule":
         _, target = _resolve_prompt_rule_target(repo_root, ticket, card_text)
     else:
-        target = _CODE_TARGET_MAP.get(ticket.category, "src/utils/sanitizer.py")
+        target = _resolve_code_patch_target(ticket, card_text)
     return layer, cat, target
 
 
@@ -728,11 +748,17 @@ def _apply_model_or_rule_patch(
             cards_lookup = cluster_cards or {}
             bundle_lines: List[str] = []
             for gt in group:
-                card_snippet = (cards_lookup.get(gt.ticket_id) or spec_card_text)[:600]
-                bundle_lines.append(
-                    f"- Ticket `{gt.ticket_id}` | Query: {gt.query}\n  Summary: {card_snippet}"
+                card_snippet = (cards_lookup.get(gt.ticket_id) or spec_card_text)[:750]
+                f_claims = (gt.qa_findings or {}).get("flagged_claims") or []
+                clues_txt = (
+                    "\n  Flagged: " + "; ".join(str(fc.get("statement", ""))[:100] for fc in f_claims[:3] if isinstance(fc, dict))
+                    if f_claims and "Flagged Claims" not in card_snippet
+                    else ""
                 )
-            bundle_txt = "\n".join(bundle_lines)[:2600]
+                bundle_lines.append(
+                    f"- Ticket `{gt.ticket_id}` | Query: {gt.query}\n  Summary: {card_snippet}{clues_txt}"
+                )
+            bundle_txt = "\n".join(bundle_lines)[:3000]
             prompt = (
                 f"Solve ALL {len(group)} grouped {ticket.category} tickets below with ONE unified, "
                 f"minimal non-redundant fix in {reported_target} (layer={layer}).\n"
@@ -743,11 +769,21 @@ def _apply_model_or_rule_patch(
                 '{"target": "<exact verbatim snippet>", "replacement": "<unified minimal fix>", "rationale": "<1 concise rule sentence>"}'
             )
         else:
+            f_claims = (ticket.qa_findings or {}).get("flagged_claims") or []
+            clues_block = ""
+            if f_claims and "Flagged Claims" not in spec_card_text:
+                clues_lines = [
+                    f"- [{fc.get('category') or 'flagged'}] {fc.get('statement', '')[:140]}"
+                    for fc in f_claims[:4]
+                    if isinstance(fc, dict)
+                ]
+                if clues_lines:
+                    clues_block = "\nFlagged Claims:\n" + "\n".join(clues_lines) + "\n"
             prompt = (
                 f"Fix {ticket.category} ticket {ticket.ticket_id} in {reported_target} (layer={layer}).\n"
                 f"Query: {ticket.query}\n"
                 f"Previous gate failure: {last_failure or 'none'}\n"
-                f"Spec Card:\n{spec_card_text[:2000]}\n\n"
+                f"Spec Card:\n{spec_card_text[:2000]}\n{clues_block}\n"
                 f"File:\n```\n{original[:8000]}\n```\n\n"
                 f"Output STRICTLY valid JSON: "
                 '{"target": "<exact verbatim snippet>", "replacement": "<minimal fix>", "rationale": "<1 sentence>"}'
@@ -837,7 +873,7 @@ def _apply_remediation(
             cluster_cards=cluster_cards,
         )
 
-    rel_target = _CODE_TARGET_MAP.get(ticket.category, "src/utils/sanitizer.py")
+    rel_target = _resolve_code_patch_target(ticket, spec_card_text)
     return _apply_model_or_rule_patch(
         Path(worktree_dir) / rel_target,
         ticket,

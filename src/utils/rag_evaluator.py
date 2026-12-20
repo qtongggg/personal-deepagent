@@ -89,6 +89,14 @@ def _clean_json_response(raw_text: str) -> str:
     return clean.strip()
 
 
+_NON_FACTUAL_CLAIM_RE = re.compile(
+    r"^(?:grounded in|here is\b|here are\b|i have not invented|below is\b|the comparison above|"
+    r"note:\s*the catalog|all (?:figures|evidence|results) (?:above|below) come|"
+    r"[—–\-]\s*(?:§|section|chunk_))",
+    re.IGNORECASE,
+)
+
+
 def _split_claims_deterministic(clean_text: str) -> List[str]:
     """Deterministically extract verifiable factual statements from Markdown prose and tables."""
     statements: List[str] = []
@@ -128,9 +136,9 @@ def _split_claims_deterministic(clean_text: str) -> List[str]:
                     if not cell_txt:
                         continue
                     cell_claim = f"{row_topic}{table_headers[i]} — {cell_txt}"
-                    if len(cell_claim) >= 20:
+                    if len(cell_claim) >= 20 and not _NON_FACTUAL_CLAIM_RE.match(cell_claim):
                         statements.append(cell_claim)
-            elif len(row_claim) >= 20:
+            elif len(row_claim) >= 20 and not _NON_FACTUAL_CLAIM_RE.match(row_claim):
                 statements.append(row_claim)
             continue
 
@@ -148,7 +156,7 @@ def _split_claims_deterministic(clean_text: str) -> List[str]:
         )
         for part in parts:
             stmt = part.strip()
-            if len(stmt) >= 20 and not re.match(r"^https?://\S+$", stmt):
+            if len(stmt) >= 20 and not re.match(r"^https?://\S+$", stmt) and not _NON_FACTUAL_CLAIM_RE.match(stmt):
                 statements.append(stmt)
 
     # Deduplicate while preserving order
@@ -343,8 +351,10 @@ def evaluate_faithfulness_jev(
             else:
                 prob = 1.0 if choice_verdict == "fully_substantiated" else 0.0
 
-            supported = (choice_verdict == "fully_substantiated") or (
-                prob >= 0.50 and choice_verdict not in ("direct_contradiction", "unsupported_hallucination")
+            supported = (
+                (choice_verdict == "fully_substantiated")
+                or (prob >= 0.80 and choice_verdict != "direct_contradiction")
+                or (prob >= 0.50 and choice_verdict not in ("direct_contradiction", "unsupported_hallucination"))
             )
 
             reason = f"{batch_engine} confidence: {prob*100:.1f}% [{choice_verdict}]"

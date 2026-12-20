@@ -275,6 +275,16 @@ def _record_run_trace(
             if isinstance(c, dict)
         ]
 
+        init_faith = getattr(outcome, "initial_faithfulness", None)
+        flagged_claims = [
+            {
+                "statement": str(getattr(fc, "statement", "") or "")[:180],
+                "category": getattr(fc, "category", None),
+                "reason": str(getattr(fc, "reason", "") or "")[:120],
+            }
+            for fc in list(getattr(init_faith, "unsupported_claims", None) or [])[:6]
+        ]
+
         trace = TaskTraceLog(
             run_id=run_id,
             timestamp=datetime.now(timezone.utc).isoformat(),
@@ -286,6 +296,7 @@ def _record_run_trace(
             decision_engine=outcome.decision_engine,
             decision_elapsed_ms=outcome.decision_elapsed_ms,
             faithfulness_score=outcome.faithfulness_score,
+            flagged_claims=flagged_claims,
             answer_relevance_score=outcome.answer_relevance_score,
             self_healing_applied=outcome.self_healing_applied,
             healing_strategy=outcome.healing_strategy,

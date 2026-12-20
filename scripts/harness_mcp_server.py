@@ -137,6 +137,7 @@ def _extract_run_diagnostics(trace: Any) -> Optional[Dict[str, Any]]:
         "rewrite_attempts": len(rewrites),
         "crag_attempts": len(crag_events),
         "flagged_claims": int(flagged_claims) if flagged_claims else None,
+        "flagged_claim_details": list(getattr(trace, "flagged_claims", None) or [])[:6] or None,
         "self_healing_elapsed_ms": round(heal_ms, 2) if heal_ms else None,
         "self_healing_tokens": heal_tokens or None,
         "total_latency_ms": round(float(trace.total_latency_ms or 0.0), 2),

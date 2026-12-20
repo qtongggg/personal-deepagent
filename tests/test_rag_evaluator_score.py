@@ -178,3 +178,37 @@ def test_long_comparative_table_splits_per_column_and_pins_catalog():
     catalog_ctx = "[Catalog Metadata]\nICLR_2023_REACT | Yao et al. | 2023 | https://arxiv.org/abs/2210.03629"
     packed = _select_context_for_claims(["Yao et al. 2023"], heavy_chunks + [catalog_ctx], max_ctx_chars=8000)
     assert packed.startswith("[Catalog Metadata]")
+
+
+def test_filler_leadins_filtered_and_high_noul_overrides_choice_false_alarm():
+    """Filler phrases are excluded from claims, and noul>=0.80 (non-contradiction) passes cleanly."""
+    from src.utils.rag_evaluator import evaluate_faithfulness_jev, extract_atomic_statements
+
+    md = (
+        "Grounded in the retrieved content, these are:\n"
+        "Here is the comparison.\n"
+        "I have not invented those numbers.\n"
+        "ReAct achieves 71% best-of-6 on ALFWorld.\n"
+        "— §2 Approach (chunk_004)\n"
+    )
+    claims = extract_atomic_statements(md)
+    assert claims == ["ReAct achieves 71% best-of-6 on ALFWorld."]
+
+    mock_resp = {
+        "answers": {
+            "claim_0": {"type": "noul", "noul": 0.90},
+            "claim_0_cat": {"type": "choice", "choice": "unsupported_hallucination"},
+            "claim_1": {"type": "noul", "noul": 0.90},
+            "claim_1_cat": {"type": "choice", "choice": "direct_contradiction"},
+        }
+    }
+    resp_obj = MagicMock()
+    resp_obj.__enter__.return_value = resp_obj
+    resp_obj.read.return_value = json.dumps(mock_resp).encode("utf-8")
+
+    with patch("urllib.request.urlopen", return_value=resp_obj), \
+         patch("src.utils.rag_evaluator.extract_atomic_statements", return_value=["Source URL: https://arxiv.org/abs/2210.03629", "Wrong year 1999"]):
+        res = evaluate_faithfulness_jev("Source URL + Wrong year", ["Catalog 2023"], api_key="mock_key")
+    assert res.supported_claims == 1
+    assert len(res.unsupported_claims) == 1
+    assert res.unsupported_claims[0].category == "direct_contradiction"

@@ -207,6 +207,15 @@ def test_diagnose_fault_layer_covers_all_4_layers():
     t_tool = ErrorTicket(ticket_id="t4", run_id="r4", category="tool_error", query="SELECT * FROM missing")
     assert diagnose_fault_layer("", t_tool, "") == "code_patch"
 
+    t_san = ErrorTicket(
+        ticket_id="t5",
+        run_id="r5",
+        category="hallucination",
+        query="explain react",
+        qa_findings={"reason": "sanitizer_leaked_monologue: 'I have sufficient...'"},
+    )
+    assert diagnose_fault_layer("", t_san, "") == "code_patch"
+
 
 def test_gates_reject_oversized_diff_and_cleanup_worktree_marks_needs_human(tmp_path, monkeypatch):
     from scripts.self_improve_agent import process_next_ticket
