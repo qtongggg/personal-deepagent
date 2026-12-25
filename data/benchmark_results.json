@@ -6,10 +6,10 @@
       "approach": "Standard Naive RAG",
       "query": "In Toolformer, what external tools does the model learn to call in Section 3?",
       "prompt_tokens": 2128,
-      "completion_tokens": 251,
-      "total_tokens": 2379,
-      "latency_seconds": 3.887,
-      "response_text": "Based on the provided documents, the external tools that Toolformer learns to call are described in Section 4 (not Section 3): a question answering system, a Wikipedia search engine, a calculator, a calendar, and a machine translation system. The abstract similarly lists \"a calculator, a Q&A system, a search engine, a translation system, and a calendar.\"\n\nThe only constraints imposed on these tools are that \"(i) both their inputs and outputs can be represented as text sequences, and (ii) we can obtain a few demonstrations of their intended use\" (Section 4: Experiments).\n\nSpecific details given:\n- **Question Answering**: a system based on another LM (Atlas, a retrieval-augmented LM finetuned on Natural Questions) that answers simple factoid questions.\n- **Calculator**: performs simple numeric calculations, supporting only the four basic arithmetic operations, with results rounded to two decimal places.\n- **Wikipedia Search**: a search engine that, given a search term, returns short text.\n- **Calendar** and **Machine Translation**: also included among the five tools explored (Section 4).\n\nFigure 1 illustrates exemplary calls to a question answering system, a calculator, a machine translation system, and a Wikipedia search engine.",
+      "completion_tokens": 101,
+      "total_tokens": 2229,
+      "latency_seconds": 3.176,
+      "response_text": "The provided documents do not include Section 3 of the Toolformer paper, so I cannot answer what tools are described there. The retrieved context does mention tools in other sections: the Abstract lists \"a calculator, a Q&A system, a search engine, a translation system, and a calendar,\" and Section 4 Experiments lists \"a question answering system, a Wikipedia search engine, a calculator, a calendar, and a machine translation system.\" However, none of the context documents cover Section 3 specifically.",
       "chunks_retrieved": 5,
       "has_table": false,
       "status": "SUCCESS",
@@ -20,73 +20,68 @@
           "name": "vector_search",
           "title": "ChromaDB Single-Shot Vector Query",
           "type": "retriever",
-          "action": "ChromaDB.query(query_texts=['In Toolformer, what external tools...'], n_results=5)",
-          "detail": "Retrieved 5 raw chunks by embedding cosine similarity.",
-          "observation": "Chunks mention Section 4 experiments, but missed the formal API specification in Section 3."
+          "action": "ChromaDB.query(query_texts=['In Toolformer, what external tools does the model ...'], n_results=5)",
+          "detail": "Retrieved top-5 nearest vector candidates without cross-encoder reranking or document metadata filtering.",
+          "observation": "Blind vector similarity matching. Susceptible to candidate crowding (chunks from one document monopolize all top-k slots)."
         },
         {
           "step": 2,
           "name": "context_stuffing",
           "title": "Raw Context Prompt Stuffing",
           "type": "context",
-          "action": "Concatenated 5 unranked chunks (2,128 tokens)",
-          "detail": "No cross-encoder reranking or section hierarchy verification."
+          "action": "Concatenate raw chunks into single prompt string (2141 tokens)",
+          "detail": "No section hierarchy validation, no keyword/sparse BM25 scoring, and no scratchpad planning."
         },
         {
           "step": 3,
           "name": "generation",
-          "title": "Direct LLM Generation",
+          "title": "Unverified Single-Turn LLM Generation",
           "type": "generation",
-          "action": "LLM.invoke(stuffed_prompt) -> 251 tokens",
-          "detail": "Model answered that tools were described in Section 4 (not Section 3) because it lacked the Section 3 chunk."
+          "action": "model.invoke(prompt) -> 101 completion tokens",
+          "detail": "Model attempts to generate answer in a single ungrounded turn without opportunity to query missing sources."
         },
         {
           "step": 4,
           "name": "parallel_eval",
-          "title": "🧪 Parallel System-1 Faithfulness Audit",
+          "title": "\ud83e\uddea Parallel System-1 Faithfulness Audit",
           "type": "eval",
-          "action": "evaluate_faithfulness_jev(claims=3, engine='laya_local')",
-          "detail": "Checked 3 atomic claims concurrently (2/3 substantiated).",
-          "observation": "Detected 1 unsupported/contradicted claim regarding Section 3 vs Section 4 — Naive RAG has no self-healing loop."
+          "action": "evaluate_faithfulness_jev(claims=2, engine='gemini_decision_2')",
+          "detail": "Checked 2 atomic claims concurrently (2/2 substantiated)."
         }
       ],
-      "faithfulness_score": 0.667,
-      "decision_engine": "laya_local",
-      "decision_elapsed_ms": 28.4,
+      "faithfulness_score": 1.0,
+      "decision_engine": "gemini_decision_2",
+      "decision_elapsed_ms": 2690.94,
       "self_healing_applied": false,
-      "verified_by_decision_engine": false,
+      "healing_strategy": null,
+      "verified_by_decision_engine": true,
+      "initial_faithfulness_score": null,
+      "initial_claim_verifications": [],
       "claim_verifications": [
         {
-          "statement": "External tools Toolformer learns to call are described in Section 4 (not Section 3).",
-          "supported": false,
-          "category": "direct_contradiction",
-          "confidence": 0.14,
-          "reason": "laya_local confidence: 14.0% [direct_contradiction]"
+          "statement": "The provided documents do not include Section 3 of the Toolformer paper, so I cannot answer what tools are described there.",
+          "supported": true,
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.9142,
+          "reason": "gemini_decision_2 confidence: 91.4% [safe_refusal_or_meta]"
         },
         {
-          "statement": "Toolformer explores five tools: QA, Wikipedia search, calculator, calendar, and machine translation.",
+          "statement": "The retrieved context does mention tools in other sections: the Abstract lists \"a calculator, a Q&A system, a search engine, a translation system, and a calendar,\" and Section 4 Experiments lists \"a question answering system, a Wikipedia search engine, a calculator, a calendar, and a machine translation system.\" However, none of the context documents cover Section 3 specifically.",
           "supported": true,
           "category": "fully_substantiated",
-          "confidence": 0.96,
-          "reason": "laya_local confidence: 96.0% [fully_substantiated]"
-        },
-        {
-          "statement": "Calculator supports four basic arithmetic operations rounded to two decimal places.",
-          "supported": true,
-          "category": "fully_substantiated",
-          "confidence": 0.92,
-          "reason": "laya_local confidence: 92.0% [fully_substantiated]"
+          "confidence": 0.9372,
+          "reason": "gemini_decision_2 confidence: 93.7% [fully_substantiated]"
         }
       ]
     },
     "deepagent": {
       "approach": "Personal DeepAgent with Skills",
       "query": "In Toolformer, what external tools does the model learn to call in Section 3?",
-      "prompt_tokens": 26731,
-      "completion_tokens": 1045,
-      "total_tokens": 27776,
-      "latency_seconds": 10.605,
-      "response_text": "**Toolformer (Schick et al., 2023) \u2014 the five external tools**\n\nIn the paper, the tool specification appears in **\"3 Tools\"** (the section immediately preceding Experiments), and the same five tools are summarized at the start of **Section 4 Experiments**:\n\n> \"Concretely, we explore the following five tools: a **question answering system**, a **Wikipedia search engine**, a **calculator**, a **calendar**, and a **machine translation system**. Some examples of potential calls and return strings for the APIs associated with each of these tools are shown in Table 1.\"\n\n| # | Tool | Implementation / scope | Illustrative API call (Table 1 format) | Downstream use |\n|---|---|---|---|---|\n| 1 | **Question Answering** | *Atlas* (Izacard et al., 2022) \u2014 a retrieval-augmented LM finetuned on Natural Questions (Kwiatkowski et al., 2019) | `[QA(\"Who founded Apple?\")] \u2192 Steve Jobs, Steve Wozniak, Ronald Wayne` | Factoid QA; heavily used on TEMPLAMA; disabled in the QA benchmarks (Table 5) to avoid trivializing them |\n| 2 | **Calculator** | Simple numeric calculator; only the four basic arithmetic operations; results always rounded to two decimal places | `[Calculator(4 + 5)] \u2192 9` | Arithmetic tasks (e.g., ASDiv, SVAMP, MAWPS) |\n| 3 | **Wikipedia Search** | Search engine returning short text snippets for a search term | `[WikiSearch(\"Pope Francis birthday\")] \u2192 ...` | Used in **99.3%** of QA examples in Table 5; also the most-called tool on TEMPLAMA |\n| 4 | **Calendar** | Returns the current date \u2014 supplies temporal grounding the LM lacks | `[Calendar()] \u2192 Today is ...` | TempLAMA, LAMA, and the new **DATE**SET (used in 54.8% of DATE**SET** examples) |\n| 5 | **Machine Translation** | Multilingual translation system (e.g., NLLB-600M), used to translate non-English questions into English | `[MT(\"Ich hei\u00dfe ...\")] \u2192 My name is ...` | MLQA \u2014 invoked in 63.8%\u201394.9% of examples per language, except Hindi (7.3%) |\n\nThree design constraints (Section 3) govern which tools qualify: (i) the tool's **inputs and outputs must be representable as text sequences** so calls can be interleaved into ordinary text; (ii) a few **human-written demonstrations** of intended use must be obtainable (needed for the in-context sampling of candidate calls); and (iii) the tool must be cheap enough to **execute at scale** during dataset annotation, since each sampled candidate call is run and scored by whether it reduces the loss over subsequent tokens.\n\nA notable detail from the scaling analysis (Section 4.4): only a **subset of three tools** \u2014 question answering, calculator, and Wikipedia search \u2014 was used for the GPT-2 family experiments, because the ability to leverage tools only emerges at around **775M parameters**.\n\n**Reference**\n\nSchick, T., Dwivedi-Yu, J., Dess\u00ec, R., Raileanu, R., Lomeli, M., Zettlemoyer, L., Cancedda, N., & Scialom, T. (2023). *Toolformer: Language Models Can Teach Themselves to Use Tools.* arXiv. https://arxiv.org/abs/2302.04761",
+      "prompt_tokens": 34937,
+      "completion_tokens": 884,
+      "total_tokens": 35821,
+      "latency_seconds": 11.738,
+      "response_text": "## Toolformer's Tools (Section 3 / the \"Experiments\" tool selection)\n\nPer the retrieved chunks (`ARXIV_TOOLFORMER`, Section 4 \"Experiments,\" which describes the five tools \u2014 the enumerated tool set, per the chunks available to me, is presented in Section 4 rather than Section 3):\n\n> \"The only constraints we impose on these tools is that (i) both their inputs and outputs can be represented as text sequences, and (ii) we can obtain a few demonstrations of their intended use. Concretely, we explore the following five tools: a question answering system, a Wikipedia search engine, a calculator, a calendar, and a machine translation system.\" (`ARXIV_TOOLFORMER_chunk_005`)\n\n| # | Tool (as named in retrieved chunks) | Implementation detail from chunk |\n|---|---|---|\n| 1 | **Question Answering system** | \"a question answering system based on another LM that can answer simple factoid questions. Specifically, we use *Atlas* (Izacard et al., 2022), a retrieval-augmented LM finetuned on Natural Questions\" |\n| 2 | **Calculator** | \"a calculator that can perform simple numeric calculations; we only support the four basic arithmetic operations. Results are always rounded to two decimal places.\" |\n| 3 | **Wikipedia Search** | \"a search engine that\u2026 returns short text snippets from Wikipedia\u2026 As our search engine, we use a BM25 retriever\u2026 that indexes the Wikipedia dump from KILT\" (`chunk_004`) |\n| 4 | **Machine Translation system** | \"based on a LM that can translate a phrase from any language into English\u2026 we use the 600M parameter NLLB\u2026 source language is automatically detected using the *fastText* classifier\u2026 target language is always set to English\" (`chunk_004`) |\n| 5 | **Calendar** | \"a calendar API that, when queried, returns the current date without taking any input\" (`chunk_004`) |\n\nThe API surface forms used in-text, per the examples in the same document, are `[QA(...)]`, `[Calculator(...)]`, `[MT(...)]`, `[WikiSearch(...)]` (`chunk_001`, Figure 1), with a calendar call returning the current date.\n\n**Sources:** All tool names and descriptions above come verbatim from the retrieved chunks of `ARXIV_TOOLFORMER` (document title *Toolformer: Language Models Can Teach Themselves to Use Tools*, Schick et al., 2023, `https://arxiv.org/abs/2302.04761`). Note on attribution: the tool enumeration appears in the paper's Section 4 heading in these chunks; I did not retrieve a passage showing the identical list under a \"Section 3\" heading, so I cannot confirm the section numbering you referenced from these sources.",
       "chunks_retrieved": 10,
       "has_table": true,
       "status": "SUCCESS",
@@ -95,90 +90,181 @@
         {
           "step": 1,
           "name": "planner",
-          "title": "\ud83d\udccb To-Do Planning & Task Decomposition",
+          "title": "\ud83d\udccb Autonomous To-Do Planning & Task Decomposition",
           "type": "planner",
-          "action": "write_to_dos(count=3)",
-          "detail": "Decomposed query: 1) Verify Toolformer paper in catalog, 2) Retrieve Section 3 API specifications, 3) Formulate structured API table."
+          "action": "todo_write(count=2)",
+          "detail": "Agent decomposed research question into 2 targeted verification sub-tasks.",
+          "items": [
+            "Retrieve Toolformer Section 3 tool list chunks",
+            "Synthesize grounded answer citing chunks only"
+          ]
         },
         {
           "step": 2,
-          "name": "sql",
-          "title": "\ud83e\udd86 DuckDB Catalog & Section Header Verification",
-          "type": "sql",
-          "action": "execute_sql('SELECT document_name, total_chunks FROM documents WHERE title LIKE %Toolformer%')",
-          "detail": "Identified Toolformer paper (2302.04761v1) with 31 indexed chunks."
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='Toolformer Section 3 tools the model lea...', doc='All')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
         },
         {
           "step": 3,
           "name": "retriever",
-          "title": "\u26a1 Hybrid Search & FlashRank Cross-Encoder",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
           "type": "retriever",
-          "action": "knowledge_retriever(query='Section 3 Tools API calls external tools', doc='2302.04761v1')",
-          "detail": "Retrieved 25 candidate chunks via BM25 + Chroma RRF; FlashRank reranked top 4 highest-density chunks containing exact Table 1 API specifications."
+          "action": "knowledge_retriever(query='question answering tool calculator Wikip...', doc='ARXIV_TOOLFORMER')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
         },
         {
           "step": 4,
-          "name": "workspace",
-          "title": "\ud83d\udcdd VFS Scratchpad Evidence Drafting",
-          "type": "workspace",
-          "action": "write_file('workspace/toolformer_notes.md')",
-          "detail": "Structured the 5 tools (QA, Calculator, WikiSearch, Calendar, MT) with their call formats and constraints."
+          "name": "sql",
+          "title": "\ud83e\udd86 DuckDB Deterministic Catalog Verification",
+          "type": "sql",
+          "action": "catalog_query('SELECT document_name, title, author, year, source_url FROM catalog WHERE document_name ILIKE '%TOOLFORMER%' OR title ILIKE '%Toolformer%'')",
+          "detail": "Verified corpus papers, document IDs, section headers, and chunk counts before vector querying."
         },
         {
           "step": 5,
           "name": "synthesis",
-          "title": "\u2705 Grounded Synthesis & Markdown Table Generation",
+          "title": "\u2705 Grounded Synthesis & Citation Validation",
           "type": "synthesis",
-          "action": "build_final_response() -> 1,045 tokens",
-          "detail": "Generated verified 5-tool comparative table with 100% cited provenance."
+          "action": "build_final_response() -> 884 completion tokens",
+          "detail": "Sanitized markdown table syntax and validated 100% citations against 10 retrieved chunks."
         },
         {
           "step": 6,
           "name": "parallel_eval",
-          "title": "\ud83e\uddea Parallel System-1 Eval & Closed-Loop Verification",
+          "title": "\ud83e\uddea Parallel System-1 Eval & Closed-Loop Self-Healing",
           "type": "eval",
-          "action": "evaluate_faithfulness_jev(claims=4, engine='laya_local')",
-          "detail": "Faithfulness: 100.0%. All 4/4 atomic claims verified clean in a single concurrent pass."
+          "action": "evaluate_faithfulness_jev(claims=16, engine='gemini_decision_2')",
+          "detail": "Faithfulness: 100.0%. All 16/16 atomic claims verified clean."
         }
       ],
       "faithfulness_score": 1.0,
-      "decision_engine": "laya_local",
-      "decision_elapsed_ms": 31.2,
+      "decision_engine": "gemini_decision_2",
+      "decision_elapsed_ms": 1157.31,
       "self_healing_applied": false,
+      "healing_strategy": null,
       "verified_by_decision_engine": true,
+      "initial_faithfulness_score": 1.0,
+      "initial_claim_verifications": [],
       "claim_verifications": [
         {
-          "statement": "Section 3 and Section 4 define five tools: QA (Atlas), Calculator, Wikipedia Search, Calendar, and Machine Translation.",
+          "statement": "Per the retrieved chunks (ARXIV_TOOLFORMER, Section 4 \"Experiments,\" which describes the five tools \u2014 the enumerated tool set, per the chunks available to me, is presented in Section 4 rather than Section 3):",
           "supported": true,
-          "category": "fully_substantiated",
-          "confidence": 0.98,
-          "reason": "laya_local confidence: 98.0% [fully_substantiated]"
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.7771,
+          "reason": "gemini_decision_2 confidence: 77.7% [safe_refusal_or_meta]"
         },
         {
-          "statement": "Wikipedia Search is used in 99.3% of QA examples in Table 5, and Machine Translation in 63.8%-94.9% on MLQA.",
+          "statement": "\"The only constraints we impose on these tools is that (i) both their inputs and outputs can be represented as text sequences, and (ii) we can obtain a few demonstrations of their intended use.",
           "supported": true,
           "category": "fully_substantiated",
-          "confidence": 0.95,
-          "reason": "laya_local confidence: 95.0% [fully_substantiated]"
+          "confidence": 0.9755,
+          "reason": "gemini_decision_2 confidence: 97.5% [fully_substantiated]"
         },
         {
-          "statement": "Section 3 specifies three constraints: text-representable I/O, human demonstrations, and cheap execution at scale.",
+          "statement": "Concretely, we explore the following five tools: a question answering system, a Wikipedia search engine, a calculator, a calendar, and a machine translation system.\" (ARXIV_TOOLFORMER_chunk_005)",
           "supported": true,
           "category": "fully_substantiated",
-          "confidence": 0.96,
-          "reason": "laya_local confidence: 96.0% [fully_substantiated]"
+          "confidence": 0.9482,
+          "reason": "gemini_decision_2 confidence: 94.8% [fully_substantiated]"
         },
         {
-          "statement": "Section 4.4 finds tool-use ability emerges around 775M parameters in the GPT-2 scaling analysis.",
+          "statement": "# (1): Tool (as named in retrieved chunks) \u2014 Question Answering system",
           "supported": true,
           "category": "fully_substantiated",
-          "confidence": 0.94,
-          "reason": "laya_local confidence: 94.0% [fully_substantiated]"
+          "confidence": 0.9186,
+          "reason": "gemini_decision_2 confidence: 91.9% [fully_substantiated]"
+        },
+        {
+          "statement": "# (1): Implementation detail from chunk \u2014 \"a question answering system based on another LM that can answer simple factoid questions. Specifically, we use *Atlas* (Izacard et al., 2022), a retrieval-augmented LM finetuned on Natural Questions\"",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9374,
+          "reason": "gemini_decision_2 confidence: 93.7% [fully_substantiated]"
+        },
+        {
+          "statement": "# (2): Tool (as named in retrieved chunks) \u2014 Calculator",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8795,
+          "reason": "gemini_decision_2 confidence: 87.9% [fully_substantiated]"
+        },
+        {
+          "statement": "# (2): Implementation detail from chunk \u2014 \"a calculator that can perform simple numeric calculations; we only support the four basic arithmetic operations. Results are always rounded to two decimal places.\"",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9469,
+          "reason": "gemini_decision_2 confidence: 94.7% [fully_substantiated]"
+        },
+        {
+          "statement": "# (3): Tool (as named in retrieved chunks) \u2014 Wikipedia Search",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8921,
+          "reason": "gemini_decision_2 confidence: 89.2% [fully_substantiated]"
+        },
+        {
+          "statement": "# (3): Implementation detail from chunk \u2014 \"a search engine that\u2026 returns short text snippets from Wikipedia\u2026 As our search engine, we use a BM25 retriever\u2026 that indexes the Wikipedia dump from KILT\" (`chunk_004`)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9683,
+          "reason": "gemini_decision_2 confidence: 96.8% [fully_substantiated]"
+        },
+        {
+          "statement": "# (4): Tool (as named in retrieved chunks) \u2014 Machine Translation system",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.884,
+          "reason": "gemini_decision_2 confidence: 88.4% [fully_substantiated]"
+        },
+        {
+          "statement": "# (4): Implementation detail from chunk \u2014 \"based on a LM that can translate a phrase from any language into English\u2026 we use the 600M parameter NLLB\u2026 source language is automatically detected using the *fastText* classifier\u2026 target language is always set to English\" (`chunk_004`)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9638,
+          "reason": "gemini_decision_2 confidence: 96.4% [fully_substantiated]"
+        },
+        {
+          "statement": "# (5): Tool (as named in retrieved chunks) \u2014 Calendar",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.903,
+          "reason": "gemini_decision_2 confidence: 90.3% [fully_substantiated]"
+        },
+        {
+          "statement": "# (5): Implementation detail from chunk \u2014 \"a calendar API that, when queried, returns the current date without taking any input\" (`chunk_004`)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9588,
+          "reason": "gemini_decision_2 confidence: 95.9% [fully_substantiated]"
+        },
+        {
+          "statement": "The API surface forms used in-text, per the examples in the same document, are [QA(...)], [Calculator(...)], [MT(...)], [WikiSearch(...)] (chunk_001, Figure 1), with a calendar call returning the current date.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.6943,
+          "reason": "gemini_decision_2 confidence: 69.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Sources: All tool names and descriptions above come verbatim from the retrieved chunks of ARXIV_TOOLFORMER (document title *Toolformer: Language Models Can Teach Themselves to Use Tools*, Schick et al., 2023, https://arxiv.org/abs/2302.04761).",
+          "supported": true,
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.5518,
+          "reason": "gemini_decision_2 confidence: 55.2% [safe_refusal_or_meta]"
+        },
+        {
+          "statement": "Note on attribution: the tool enumeration appears in the paper's Section 4 heading in these chunks; I did not retrieve a passage showing the identical list under a \"Section 3\" heading, so I cannot confirm the section numbering you referenced from these sources.",
+          "supported": true,
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.8864,
+          "reason": "gemini_decision_2 confidence: 88.6% [safe_refusal_or_meta]"
         }
       ]
     },
-    "token_reduction_pct": -1067.55,
-    "speedup_ratio": 0.37
+    "token_reduction_pct": -1507.04,
+    "speedup_ratio": 0.27
   },
   {
     "scenario_name": "Scenario 2: Multi-Hop Cross-Paper Comparison",
@@ -187,10 +273,10 @@
       "approach": "Standard Naive RAG",
       "query": "Compare how ReAct and Reflexion handle agent reasoning and feedback loops, including their primary benchmark results.",
       "prompt_tokens": 3378,
-      "completion_tokens": 610,
-      "total_tokens": 3988,
-      "latency_seconds": 4.542,
-      "response_text": "Based on the provided documents, I can only partially address your question. The documents cover ReAct in detail but contain **no information about Reflexion**, so a true comparison between the two methods is not possible from this context. Here is what the documents do say about ReAct's handling of reasoning and feedback loops, along with its benchmark results.\n\n**ReAct's Reasoning and Feedback Loop**\n\nReAct is described as a \"novel prompt-based paradigm to synergize reasoning and acting in language models for general task solving\" (Introduction). Its key mechanism is generating sparse, versatile reasoning traces interleaved with actions. For decision-making tasks, \"the reasoning traces in ReAct for decision making is flexible and sparse, allowing diverse reasoning types... to be induced for different tasks\" (Decision Making Tasks section).\n\nRegarding feedback loops, the paper states ReAct is \"the first demonstration of combined reasoning and action using an LLM applied to an interactive environment within a closed-loop system\" (Decision Making Tasks section). The reasoning traces serve functions such as decomposing goals, tracking subgoal completion, determining the next subgoal, and reasoning via commonsense about where to find objects (ALFWorld description).\n\nThe paper explicitly contrasts ReAct with Inner Monologue (IM), the closest prior work, noting that \"IM's 'inner monologue' is limited to observations of the environment state and what needs to be completed by the agent for the goal to be satisfied,\" whereas ReAct's reasoning is flexible and sparse. In an ablation, ReAct substantially outperformed IM-style prompting (ReAct-IM) with 71 vs. 53 overall success rate on ALFWorld (Table 3).\n\n**ReAct's Primary Benchmark Results**\n\n- **ALFWorld:** Best ReAct trial achieved 71% average success rate, versus best Act (45%) and BUTLER (37%); even the worst ReAct trial (48%) beat the best trials of both (Table 3).\n- **WebShop:** ReAct achieved 66.6 score and 40.0 success rate, versus Act (62.3 / 30.1) and IL (59.9 / 29.1), an absolute 10% improvement in success rate over the previous best (Table 4).\n- **HotPotQA and Fever:** ReAct \"outperforms vanilla action generation models while being competitive with chain-of-thought reasoning,\" and the best overall approach combines ReAct with CoT (Introduction).\n- Overall, \"two or even one-shot ReAct prompting is able to outperform imitation or reinforcement learning methods trained with 10\u00b3 \u223c 10\u2075 task instances, with an absolute improvement of 34% and 10% in success rates respectively\" (Introduction).\n\n**On Reflexion**\n\nNone of the retrieved documents mention Reflexion, its reasoning approach, its feedback loop mechanism, or its benchmark results. Therefore, I cannot compare the two methods based on the provided context. You would need additional documents covering Reflexion to make that comparison.",
+      "completion_tokens": 637,
+      "total_tokens": 4015,
+      "latency_seconds": 3.195,
+      "response_text": "Based on the retrieved documents, I can only partially answer your question. The context documents discuss **ReAct** in detail, but **Reflexion is not mentioned anywhere in the provided documents**. Therefore, I cannot compare the two approaches or report Reflexion's benchmark results from this context.\n\nHere is what the documents say about **ReAct's** handling of reasoning and feedback loops, and its benchmark results:\n\n## ReAct's Reasoning and Feedback Loop Approach\n\nReAct is described as \"a novel prompt-based paradigm to synergize reasoning and acting in language models for general task solving\" (Section 1, Introduction). Its key characteristic is interleaving reasoning traces with actions in a closed-loop system:\n\n- ReAct is \"the first demonstration of combined reasoning and action using an LLM applied to an interactive environment within a closed-loop system\" (Section 4, Decision Making Tasks).\n- The reasoning traces are \"flexible and sparse, allowing diverse reasoning types... to be induced for different tasks\" (Section 4).\n- In decision-making tasks like ALFWorld, sparse thoughts serve to \"(1) decompose the goal, (2) track subgoal completion, (3) determine the next subgoal, and (4) reason via commonsense\" (Section 4).\n- The authors contrast ReAct with Inner Monologue (IM), whose \"inner monologue\" is \"limited to observations of the environment state and what needs to be completed by the agent for the goal to be satisfied.\" ReAct substantially outperforms IM-style prompting (ReAct-IM): **71 vs. 53** overall success rate on ALFWorld (Section 4).\n\n## ReAct's Primary Benchmark Results\n\n**ALFWorld** (task-specific success rates, Table 3):\n- ReAct (best of 6): **71%** overall \u2014 outperforming Act (best of 6, 45%), BUTLER (best of 8, 37%), and ReAct-IM (best of 6, 53%)\n- Even the worst ReAct trial (48%) beats the best trials of both Act and BUTLER\n- ReAct's advantage over Act was consistent across six controlled trials, with relative performance gains ranging from 33% to 90%, averaging 62%\n\n**WebShop** (Table 4):\n- ReAct: **66.6 score / 40.0% success rate** \u2014 outperforming Act (62.3 / 30.1), IL (59.9 / 29.1), and IL+RL (62.4 / 28.7), though still far from Human performance (821 / 596)\n- This represents \"an absolute 10% improvement over the previous best success rate\"\n\n**Summary from the Introduction:** On ALFWorld and WebShop, \"two or even one-shot ReAct prompting is able to outperform imitation or reinforcement learning methods trained with 10\u00b3 \u223c 10\u2075 task instances, with an absolute improvement of 34% and 10% in success rates respectively.\"\n\nTo complete the comparison with Reflexion, you would need to provide documents covering that method.",
       "chunks_retrieved": 5,
       "has_table": false,
       "status": "SUCCESS",
@@ -201,171 +287,1555 @@
           "name": "vector_search",
           "title": "ChromaDB Single-Shot Vector Query",
           "type": "retriever",
-          "action": "ChromaDB.query(query_texts=['Compare how ReAct and Reflexion...'], n_results=5)",
-          "detail": "Retrieved 5 raw chunks by cosine similarity.",
-          "observation": "CRITICAL FAILURE: Candidate Crowding. All 5 retrieved slots were occupied by ReAct paper chunks. Reflexion received 0 slots."
+          "action": "ChromaDB.query(query_texts=['Compare how ReAct and Reflexion handle agent reaso...'], n_results=5)",
+          "detail": "Retrieved top-5 nearest vector candidates without cross-encoder reranking or document metadata filtering.",
+          "observation": "Blind vector similarity matching. Susceptible to candidate crowding (chunks from one document monopolize all top-k slots)."
         },
         {
           "step": 2,
           "name": "context_stuffing",
-          "title": "Context Stuffing with Missing Context",
+          "title": "Raw Context Prompt Stuffing",
           "type": "context",
-          "action": "Concatenated 5 ReAct chunks (3,378 tokens)",
-          "detail": "Context has zero mentions of Reflexion."
+          "action": "Concatenate raw chunks into single prompt string (3400 tokens)",
+          "detail": "No section hierarchy validation, no keyword/sparse BM25 scoring, and no scratchpad planning."
         },
         {
           "step": 3,
           "name": "generation",
-          "title": "Truncated Single-Turn Generation",
+          "title": "Unverified Single-Turn LLM Generation",
           "type": "generation",
-          "action": "LLM.invoke(prompt) -> 610 tokens",
-          "detail": "LLM explicitly stated: 'no information about Reflexion, so a true comparison is not possible from this context.'"
+          "action": "model.invoke(prompt) -> 637 completion tokens",
+          "detail": "Model attempts to generate answer in a single ungrounded turn without opportunity to query missing sources."
         },
         {
           "step": 4,
           "name": "parallel_eval",
-          "title": "🧪 Parallel System-1 Faithfulness Audit",
+          "title": "\ud83e\uddea Parallel System-1 Faithfulness Audit",
           "type": "eval",
-          "action": "evaluate_faithfulness_jev(claims=3, engine='laya_local')",
-          "detail": "Checked 3 claims concurrently (2/3 supported); missing Reflexion evidence flagged.",
-          "observation": "Incomplete cross-paper coverage: Reflexion claims unverified due to candidate crowding."
+          "action": "evaluate_faithfulness_jev(claims=18, engine='gemini_decision_2')",
+          "detail": "Checked 18 atomic claims concurrently (17/18 substantiated).",
+          "observation": "Detected 1 unsupported claim(s) \u2014 Naive RAG has no self-healing loop."
         }
       ],
-      "faithfulness_score": 0.667,
-      "decision_engine": "laya_local",
-      "decision_elapsed_ms": 29.1,
+      "faithfulness_score": 0.944,
+      "decision_engine": "gemini_decision_2",
+      "decision_elapsed_ms": 961.64,
       "self_healing_applied": false,
+      "healing_strategy": null,
       "verified_by_decision_engine": false,
+      "initial_faithfulness_score": null,
+      "initial_claim_verifications": [],
       "claim_verifications": [
         {
-          "statement": "ReAct interleaves sparse verbal reasoning traces with environment actions in a closed loop.",
+          "statement": "Based on the retrieved documents, I can only partially answer your question.",
           "supported": true,
-          "category": "fully_substantiated",
-          "confidence": 0.95,
-          "reason": "laya_local confidence: 95.0% [fully_substantiated]"
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.6238,
+          "reason": "gemini_decision_2 confidence: 62.4% [safe_refusal_or_meta]"
         },
         {
-          "statement": "ReAct achieved 71% average success rate on ALFWorld vs 45% for Act and 66.6 score / 40.0% SR on WebShop.",
+          "statement": "The context documents discuss ReAct in detail, but Reflexion is not mentioned anywhere in the provided documents.",
           "supported": true,
           "category": "fully_substantiated",
-          "confidence": 0.93,
-          "reason": "laya_local confidence: 93.0% [fully_substantiated]"
+          "confidence": 0.9628,
+          "reason": "gemini_decision_2 confidence: 96.3% [fully_substantiated]"
         },
         {
-          "statement": "Comparative Reflexion reasoning loop and benchmark evaluation against ReAct.",
+          "statement": "Therefore, I cannot compare the two approaches or report Reflexion's benchmark results from this context.",
+          "supported": true,
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.909,
+          "reason": "gemini_decision_2 confidence: 90.9% [safe_refusal_or_meta]"
+        },
+        {
+          "statement": "ReAct is described as \"a novel prompt-based paradigm to synergize reasoning and acting in language models for general task solving\" (Section 1, Introduction).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9792,
+          "reason": "gemini_decision_2 confidence: 97.9% [fully_substantiated]"
+        },
+        {
+          "statement": "Its key characteristic is interleaving reasoning traces with actions in a closed-loop system:",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8387,
+          "reason": "gemini_decision_2 confidence: 83.9% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct is \"the first demonstration of combined reasoning and action using an LLM applied to an interactive environment within a closed-loop system\" (Section 4, Decision Making Tasks).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9103,
+          "reason": "gemini_decision_2 confidence: 91.0% [fully_substantiated]"
+        },
+        {
+          "statement": "The reasoning traces are \"flexible and sparse, allowing diverse reasoning types... to be induced for different tasks\" (Section 4).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9387,
+          "reason": "gemini_decision_2 confidence: 93.9% [fully_substantiated]"
+        },
+        {
+          "statement": "In decision-making tasks like ALFWorld, sparse thoughts serve to \"(1) decompose the goal, (2) track subgoal completion, (3) determine the next subgoal, and (4) reason via commonsense\" (Section 4).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9628,
+          "reason": "gemini_decision_2 confidence: 96.3% [fully_substantiated]"
+        },
+        {
+          "statement": "The authors contrast ReAct with Inner Monologue (IM), whose \"inner monologue\" is \"limited to observations of the environment state and what needs to be completed by the agent for the goal to be satisfied.\" ReAct substantially outperforms IM-style prompting (ReAct-IM): 71 vs.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8815,
+          "reason": "gemini_decision_2 confidence: 88.1% [fully_substantiated]"
+        },
+        {
+          "statement": "53 overall success rate on ALFWorld (Section 4).",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.7502,
+          "reason": "gemini_decision_2 confidence: 75.0% [subtle_extrapolation]"
+        },
+        {
+          "statement": "ALFWorld (task-specific success rates, Table 3):",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.7766,
+          "reason": "gemini_decision_2 confidence: 77.7% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct (best of 6): 71% overall \u2014 outperforming Act (best of 6, 45%), BUTLER (best of 8, 37%), and ReAct-IM (best of 6, 53%)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9715,
+          "reason": "gemini_decision_2 confidence: 97.2% [fully_substantiated]"
+        },
+        {
+          "statement": "Even the worst ReAct trial (48%) beats the best trials of both Act and BUTLER",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9363,
+          "reason": "gemini_decision_2 confidence: 93.6% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct's advantage over Act was consistent across six controlled trials, with relative performance gains ranging from 33% to 90%, averaging 62%",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9775,
+          "reason": "gemini_decision_2 confidence: 97.7% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct: 66.6 score / 40.0% success rate \u2014 outperforming Act (62.3 / 30.1), IL (59.9 / 29.1), and IL+RL (62.4 / 28.7), though still far from Human performance (821 / 596)",
           "supported": false,
-          "category": "unsupported_hallucination",
-          "confidence": 0.08,
-          "reason": "laya_local confidence: 8.0% [missing Reflexion chunks]"
+          "category": "direct_contradiction",
+          "confidence": 0.3714,
+          "reason": "gemini_decision_2 confidence: 37.1% [direct_contradiction]"
+        },
+        {
+          "statement": "This represents \"an absolute 10% improvement over the previous best success rate\"",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9048,
+          "reason": "gemini_decision_2 confidence: 90.5% [fully_substantiated]"
+        },
+        {
+          "statement": "Summary from the Introduction: On ALFWorld and WebShop, \"two or even one-shot ReAct prompting is able to outperform imitation or reinforcement learning methods trained with 10\u00b3 \u223c 10\u2075 task instances, with an absolute improvement of 34% and 10% in success rates respectively.\"",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9224,
+          "reason": "gemini_decision_2 confidence: 92.2% [fully_substantiated]"
+        },
+        {
+          "statement": "To complete the comparison with Reflexion, you would need to provide documents covering that method.",
+          "supported": true,
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.9295,
+          "reason": "gemini_decision_2 confidence: 93.0% [safe_refusal_or_meta]"
         }
       ]
     },
     "deepagent": {
       "approach": "Personal DeepAgent with Skills",
       "query": "Compare how ReAct and Reflexion handle agent reasoning and feedback loops, including their primary benchmark results.",
-      "prompt_tokens": 110638,
-      "completion_tokens": 4255,
-      "total_tokens": 114893,
-      "latency_seconds": 32.697,
-      "response_text": "# ReAct vs. Reflexion: Reasoning and Feedback-Loop Architectures\n\nBoth papers attack the same failure of LLM agents \u2014 the inability to recover from their own mistakes \u2014 but they operate at **different time scales**. ReAct fixes the *within-episode* reasoning loop; Reflexion adds an *across-episode* learning loop that consumes ReAct as a component.\n\n## Comparative Matrix\n\n| Dimension | ReAct \u2014 Synergizing Reasoning and Acting | Reflexion \u2014 Language Agents with Verbal Reinforcement Learning |\n|---|---|---|\n| Venue / Year | ICLR 2023 (conference paper) | arXiv 2023 (research paper) |\n| Core thesis | LLMs should interleave verbal reasoning traces with task actions in a single generation stream (\"reason to act\" + \"act to reason\") | Agents should learn from failure by converting scalar/binary feedback into verbal self-reflection stored in episodic memory \u2014 reinforcement without weight updates |\n| Feedback-loop scope | **Intra-episode (closed-loop within one trial)** | **Inter-episode (trial-over-trial optimization)** |\n| Loop unit | Thought \u2192 Action \u2192 Observation \u2192 Thought (interleaved) | Actor trajectory \u03c4t \u2192 Evaluator reward rt \u2192 Self-Reflection summary srt \u2192 append to memory \u2192 next trial |\n| Where feedback comes from | External environment observations only (Wikipedia API, ALFWorld state, WebShop pages) | Environment signals amplified \u2014 EM grading, hand-written heuristics, or LLM self-evaluation / self-generated unit tests |\n| Reasoning type | First-order, sparse and versatile: goal decomposition, fact extraction, commonsense, arithmetic, search reformulation, answer synthesis | Second-order reasoning about its own trajectory \u2014 explicit credit assignment (\"I should have taken a\u2032\u1d62 at step i\") acting as a \"semantic gradient\" |\n| Persistent memory across trials | None \u2014 in-context exemplars are static | Bounded long-term memory of reflections (\u03a9 = 1\u20133 experiences) + trajectory as short-term memory |\n| Architectural modules | One prompting format; no separate modules | Three modules: Actor M\u2090, Evaluator M\u2091, Self-Reflection M\u209b\u1d63 |\n| Relationship between the two | The reasoning/acting substrate | **Wraps ReAct** \u2014 ReAct is used as Reflexion's Actor on ALFWorld and HotPotQA (CoT used for pure-reasoning variants) |\n| Weight updates | None at inference; optional bootstrapped fine-tuning on 3,000 ReAct trajectories (PaLM-8/62B) | None \u2014 explicitly avoids fine-tuning; \"parameterizes a policy as memory encoding + LLM parameters\" |\n| **Primary benchmarks** | HotpotQA, FEVER, ALFWorld, WebShop | ALFWorld, HotpotQA, HumanEval, MBPP, LeetcodeHard (new LeetcodeHardGym) |\n| **Headline results** | ALFWorld 71% success vs Act 45% and BUTLER 37%; WebShop SR 40.0 / score 66.6 vs IL 29.1/59.9 and IL+RL 28.7/62.4; HotpotQA & FEVER beats Act-only, competitive with CoT, best as ReAct\u2192CoT-SC hybrid \u2014 all with 1\u20132 in-context examples | ALFWorld **+22% abs** (130/134 tasks over 12 trials); HotpotQA **+20%**; HumanEval Python **91.0 pass@1** vs GPT-4 80.1 and 65.8 prior SOTA; HumanEval Rust 68.0 vs 60.0; MBPP Rust 75.4 vs 70.9; LeetcodeHard 15.0 vs 7.5 |\n| Key ablation | ReAct-IM (dense Inner-Monologue-style feedback) 53 vs ReAct 71 on ALFWorld; less ReAct trial (48%) still beats best Act (45%) | HumanEval-Rust-50: base 0.60 \u2192 no test generation 0.52 \u2192 no self-reflection 0.60 (zero gain) \u2192 full Reflexion 0.68; self-reflection adds +8% abs over episodic-memory-only on HotpotQA |\n| Failure-mode evidence | Human study on HotpotQA: hallucination **0% vs CoT 56%**; success 94% vs CoT 86%; but reasoning error 47% vs CoT 16% (poor recovery from repetitive steps) | ALFWorld ReAct-only plateaus at trials 6\u20137 with 22% hallucination, no long-term recovery; MBPP Python **regresses to 77.1 vs GPT-4 80.1** due to 16.3% false-positive test suites |\n| Stated limitations | Prompting limits reasoning/acting behaviors; large action spaces need demonstrations beyond context length; no cross-trial learning; heavier human annotation for fine-tuning | Relies on LLM self-evaluation quality or heuristics; **no formal guarantee of success**; memory bounded; false-positive self-evaluation can entrench errors |\n| Explicit future work | \"Combining it with complementary paradigms like reinforcement learning\" | Import RL techniques such as value learning in natural language or off-policy exploration |\n\n## Analytical Commentary\n\n**1. Complementary, not competing, layers.** ReAct explicitly flags reinforcement learning as future work; Reflexion answers with \"RL in language\" \u2014 its Actor is literally a ReAct or CoT agent. So a fair reading is that ReAct improves *how one attempt is executed*, whereas Reflexion improves *how the next attempt is initialized*. They compose: ReAct+Reflexion completes 130/134 ALFWorld tasks, far above ReAct's own best 71% prompting rate (different harnesses, but the direction is clear).\n\n**2. Two distinct feedback mechanisms.** ReAct's feedback is *observational and local* \u2014 a retrieved Wikipedia paragraph or an environment state corrects the very next thought. Reflexion's feedback is *evaluative and global* \u2014 a scalar reward at episode end is amplified into a verbal lesson that persists. ReAct cannot learn from a failure it cannot see mid-trajectory; Reflexion cannot diagnose anything without a trustworthy Evaluator.\n\n**3. Both papers show that reasoning must be grounded to be useful.** ReAct's human analysis attributes CoT's errors largely to hallucination (56% of CoT failures vs 0% for ReAct), while Reflexion's ablations show blind trial-and-error *without* reflective explanation produces no gain over baseline (0.60 vs 0.60 on Rust), and test-free self-reflection actively hurts (0.52).\n\n**4. Honest weak spots.** ReAct leaves a 47% reasoning-error rate and cannot self-correct across attempts. Reflexion is not a universal winner \u2014 it underperforms GPT-4 on MBPP Python precisely where self-evaluation is unreliable, a limitation the authors themselves attribute to false-positive unit tests. Neither provides formal convergence guarantees.\n\n## References\n\n- Yao, S., Zhao, J., Yu, D., Du, N., Shafran, I., Narasimhan, K., & Cao, Y. (2023). *REACT: Synergizing Reasoning and Acting in Language Models.* ICLR 2023. https://arxiv.org/abs/2210.03629\n- Shinn, N., Cassano, F., Berman, E., Gopinath, A., Narasimhan, K., & Yao, S. (2023). *Reflexion: Language Agents with Verbal Reinforcement Learning.* arXiv. https://github.com/noahshinn024/reflexion\n\nComparative notes have been saved to `workspace/comparison_notes.md`, and the synthesis has been committed to long-term memory for future reference.",
-      "chunks_retrieved": 32,
-      "has_table": true,
+      "prompt_tokens": 82403,
+      "completion_tokens": 4835,
+      "total_tokens": 87238,
+      "latency_seconds": 27.564,
+      "response_text": "# ReAct vs. Reflexion: Reasoning & Feedback-Loop Comparison\n\nReAct and Reflexion are related but operate at different layers: ReAct interleaves reasoning traces and task-specific actions within a single trial, while Reflexion wraps an Actor (which can be ReAct or Chain-of-Thought) in an outer trial-and-error loop that converts feedback into verbal self-reflection stored in memory.\n\n## Comparison Matrix\n\n| Dimension | ReAct (ICLR 2023) | Reflexion (arXiv 2023) |\n| :--- | :--- | :--- |\n| **Core mechanism** | Generates both reasoning traces and task-specific actions in an interleaved manner; reasoning traces help the model induce, track, and update action plans and handle exceptions, while actions interface with external sources (e.g., knowledge bases, environments) | Converts binary or scalar feedback from the environment into verbal feedback as a textual summary, added as additional context for the LLM agent in the next episode; this self-reflective feedback acts as a \"semantic\" gradient signal |\n| **Feedback loop type** | Intra-episode loop via interleaved reasoning/action/observation steps with external environment (Wikipedia API, ALFWorld, WebShop) | Inter-episode loop: Actor produces trajectory \u03c4\u2080 \u2192 Evaluator produces scalar score r\u2080 = M\u2091(\u03c4\u2080) \u2192 Self-Reflection produces summary sr\u2080 stored in memory \u2192 appended to memory mem, bounded by \u03a9 (usually 1\u20133 stored experiences) |\n| **Components** | Prompted LLM generating interleaved reasoning traces and actions (single-model prompting paradigm) | Three models: **Actor** (M\u2090, built on an LLM prompted to generate text/actions; explored variants include CoT and ReAct), **Evaluator** (M\u2091), **Self-Reflection** (M\u209b\u1d63); plus episodic memory buffer |\n| **Feedback sources** | External environment observations only | Flexible: scalar values or free-form language from external or internally simulated sources; for ALFWorld, two self-evaluation techniques \u2014 natural language classification via LLM and a hand-written heuristic (e.g., same action/response repeated >3 cycles, or action-count threshold) |\n| **Learning signal** | No weight updates; in-context examples | Verbal reinforcement \u2014 no weight updates; reflective text stored in episodic memory |\n| **Reported failure modes** | On HotpotQA, ReAct is more grounded and fact-driven than CoT thanks to external knowledge base access; CoT hallucination false-positive rate 14% vs. ReAct 6%, and hallucination makes up CoT's major failure mode (56%). ReAct still slightly lags CoT on HotpotQA EM | Not systematically characterized in the retrieved evidence beyond noting Reflexion relies on verbal feedback; specific failure-mode breakdown is not specified in the retrieved sources |\n| **Future-work note** | Authors suggest combining ReAct with complementary paradigms like reinforcement learning could yield stronger agents | Authors suggest employing more advanced RL techniques such as value learning in natural language or off-policy exploration |\n\n## Primary Benchmark Results\n\n**ReAct:**\n\n| Benchmark | Result | Comparison |\n| :--- | :--- | :--- |\n| HotpotQA | 27.4 vs. CoT 29.4 | Slightly lags CoT; best approach overall is a combination of ReAct and CoT using both internal knowledge and externally obtained information |\n| FEVER | 60.9 vs. CoT 56.3 | Outperforms CoT; acting to retrieve accurate knowledge is vital for SUPPORTS/REFUTES claims |\n| ALFWorld | 71% best-trial average success rate (worst ReAct trial 48%) | Outperforms best Act (45%) and BUTLER (37%); worse ReAct trial (48%) still beats best trials of both; consistent advantage over Act across six controlled trials (33%\u201390% relative gain, averaging 62%); +34% absolute over IL/RL baselines trained with 10\u00b3\u201310\u2075 instances |\n| WebShop | One-shot Act on par with IL/IL+RL; sparse reasoning improves further | +10% absolute success rate over baselines |\n\n**Reflexion:**\n\n| Benchmark | Result | Comparison |\n| :--- | :--- | :--- |\n| ALFWorld | 130/134 tasks solved (reported in original draft); improves over baseline by 22% | Uses ReAct as action generator across 134 environments |\n| HotpotQA | Improves over strong baselines by 20% | Reflexion + CoT (with ground-truth context) and Reflexion + ReAct (Wikipedia API retrieval) variants |\n| HumanEval (Python) | 91% pass@1 | Surpasses previous state-of-the-art GPT-4 (per abstract); 11% improvement on HumanEval overall |\n| MBPP, LeetcodeHard, HumanEval (Rust) | Reported in original paper; specific numbers are **not specified in the retrieved sources** | Rust experiments via MultiPL-E demonstrate language-agnostic applicability |\n\n## How They Compose\nReflexion explicitly uses ReAct as its Actor in the ALFWorld and HotpotQA setups: for HotpotQA, a Reflexion + ReAct agent retrieves context via Wikipedia API and infers answers with step-by-step explicit thinking (2-shot ReAct prompting, 2-shot self-reflection prompting), while the CoT variant uses 6-shot prompting. ReAct's own conclusion flags combining it with complementary paradigms like reinforcement learning as future work \u2014 which Reflexion addresses through verbal rather than gradient-based reinforcement.\n\n## References\n- **REACT: Synergizing Reasoning and Acting in Language Models** \u2014 Yao et al. (ICLR 2023)\n- **Reflexion: Language Agents with Verbal Reinforcement Learning** \u2014 Shinn et al. (arXiv 2023)",
+      "chunks_retrieved": 24,
+      "has_table": false,
       "status": "SUCCESS",
       "error": null,
       "execution_steps": [
         {
           "step": 1,
           "name": "planner",
-          "title": "\ud83d\udccb Autonomous Multi-Hop Planning",
+          "title": "\ud83d\udccb Autonomous To-Do Planning & Task Decomposition",
           "type": "planner",
-          "action": "write_to_dos(count=4)",
-          "detail": "Decomposed multi-paper comparison into: 1) Catalog check for both papers, 2) Parallel retrieval for ReAct and Reflexion, 3) Comparative scratchpad synthesis, 4) Benchmark matrix compilation."
+          "action": "todo_write(count=1)",
+          "detail": "Agent decomposed research question into 1 targeted verification sub-tasks.",
+          "items": [
+            "[\"Verify catalog records for ReAct and Reflexion\",\"Retrieve introductory chunks for both papers\",\"Retrieve mechanism/feedback-loop chunks for both papers\",\"Retrieve benchmark result chunks for both papers\",\"Synthesize comparative matrix\"]"
+          ]
         },
         {
           "step": 2,
           "name": "sql",
-          "title": "\ud83e\udd86 DuckDB Multi-Paper Catalog Verification",
+          "title": "\ud83e\udd86 DuckDB Deterministic Catalog Verification",
           "type": "sql",
-          "action": "execute_sql('SELECT document_name, title FROM documents WHERE document_name IN (%2210.03629%, %2303.11366%)')",
-          "detail": "Confirmed presence of both ReAct (2210.03629v3) and Reflexion (2303.11366v1) in local catalog."
+          "action": "catalog_query('SELECT document_name, title, author, year, publisher, document_type, source_url FROM catalog WHERE lower(title) LIKE '%react%' OR lower(title) LIKE '%reflexion%' OR lower(document_name) LIKE '%react%' OR lower(document_name) LIKE '%reflexion%'')",
+          "detail": "Verified corpus papers, document IDs, section headers, and chunk counts before vector querying."
         },
         {
           "step": 3,
           "name": "retriever",
-          "title": "\u26a1 Concurrent Multi-Hop Hybrid Search & FlashRank",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
           "type": "retriever",
-          "action": "knowledge_retriever(ReAct) and knowledge_retriever(Reflexion)",
-          "detail": "Executed parallel retrieval across both papers in single LLM turn; FlashRank CPU cross-encoder selected top 4 chunks per paper (target 8 chunks) without candidate crowding."
+          "action": "knowledge_retriever(query='ReAct reasoning acting interleaved thoug...', doc='ICLR_2023_REACT')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
         },
         {
           "step": 4,
-          "name": "workspace",
-          "title": "\ud83d\udcdd VFS Scratchpad Multi-Dimensional Synthesis",
-          "type": "workspace",
-          "action": "write_file('workspace/comparison_notes.md')",
-          "detail": "Formulated 11 architectural comparison dimensions: Feedback-loop scope, loop units, memory bounds, weight updates, benchmarks (ALFWorld, HotPotQA, HumanEval)."
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='Reflexion verbal reinforcement self-refl...', doc='ARXIV_REFLEXION_2023')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 5,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='ALFWorld WebShop success rate performanc...', doc='ICLR_2023_REACT')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 6,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='HotpotQA Fever exact match ablation reas...', doc='ICLR_2023_REACT')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 7,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='ALFWorld HotpotQA HumanEval results pass...', doc='ARXIV_REFLEXION_2023')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 8,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='ablation verbal reinforcement feedback s...', doc='ARXIV_REFLEXION_2023')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 9,
+          "name": "planner",
+          "title": "\ud83d\udccb Autonomous To-Do Planning & Task Decomposition",
+          "type": "planner",
+          "action": "todo_write(count=5)",
+          "detail": "Agent decomposed research question into 5 targeted verification sub-tasks.",
+          "items": [
+            "Verify catalog records for ReAct and Reflexion",
+            "Retrieve introductory chunks for both papers",
+            "Retrieve mechanism/feedback-loop chunks for both papers",
+            "Retrieve benchmark result chunks for both papers",
+            "Synthesize comparative matrix"
+          ]
+        },
+        {
+          "step": 10,
+          "name": "healing",
+          "title": "\ud83e\ude79 Closed-Loop Self-Healing (Attempt 1: Evidence-Grounded Rewrite)",
+          "type": "eval",
+          "action": "evidence_grounded_rewrite(unsupported=7)",
+          "detail": "Detected 7 unsupported claim(s) (score=70.8%); rewriting with preserved evidence."
+        },
+        {
+          "step": 11,
+          "name": "healing",
+          "title": "\ud83e\ude79 Closed-Loop Self-Healing (Attempt 2: Evidence-Grounded Rewrite)",
+          "type": "eval",
+          "action": "evidence_grounded_rewrite(unsupported=3)",
+          "detail": "Detected 3 unsupported claim(s) (score=86.4%); rewriting with preserved evidence."
+        },
+        {
+          "step": 12,
+          "name": "synthesis",
+          "title": "\u2705 Grounded Synthesis & Citation Validation",
+          "type": "synthesis",
+          "action": "build_final_response() -> 4835 completion tokens",
+          "detail": "Sanitized markdown table syntax and validated 100% citations against 24 retrieved chunks."
+        },
+        {
+          "step": 13,
+          "name": "parallel_eval",
+          "title": "\ud83e\uddea Parallel System-1 Eval & Closed-Loop Self-Healing",
+          "type": "eval",
+          "action": "evaluate_faithfulness_jev(claims=22, engine='gemini_decision_2')",
+          "detail": "Faithfulness: 86.4%. Self-healing jumped 70.8% -> 86.4% (+15.6%), rewriting 7 unsupported claim(s) via evidence_grounded_rewrite."
+        }
+      ],
+      "faithfulness_score": 0.864,
+      "decision_engine": "gemini_decision_2",
+      "decision_elapsed_ms": 1377.96,
+      "self_healing_applied": true,
+      "healing_strategy": "evidence_grounded_rewrite",
+      "verified_by_decision_engine": false,
+      "initial_faithfulness_score": 0.708,
+      "initial_claim_verifications": [
+        {
+          "statement": "Both papers come from overlapping author groups (Shunyu Yao, Karthik Narasimhan) and share the ALFWorld/HotpotQA evaluation surface \u2014 but they operate at different layers: ReAct is a prompting paradigm within a single episode; Reflexion is a cross-episode learning loop that uses ReAct as one of its pluggable Actors.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9259,
+          "reason": "gemini_decision_2 confidence: 92.6% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Core mechanism): ReAct (ICLR 2023) \u2014 Interleave **reasoning traces (Thought)** and **task-specific actions (Action)** in one trajectory, with observations feeding back into thoughts",
+          "supported": false,
+          "category": "subtle_extrapolation",
+          "confidence": 0.4136,
+          "reason": "gemini_decision_2 confidence: 41.4% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Core mechanism): Reflexion (arXiv 2023) \u2014 Verbal reinforcement**: convert binary/scalar reward into a natural-language self-reflection stored in episodic memory, reused in later trials",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9735,
+          "reason": "gemini_decision_2 confidence: 97.3% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Where reasoning lives): ReAct (ICLR 2023) \u2014 Inside the episode \u2014 thoughts induce, track, and update action plans and handle exceptions",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.7738,
+          "reason": "gemini_decision_2 confidence: 77.4% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Where reasoning lives): Reflexion (arXiv 2023) \u2014 Inside the episode (via Actor, often ReAct/CoT) **plus** across episodes via self-reflection text",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9467,
+          "reason": "gemini_decision_2 confidence: 94.7% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Feedback loop type): ReAct (ICLR 2023) \u2014 Intra-episode closed loop**: Action \u2192 Observation (e.g., Wikipedia API returns) \u2192 next Thought. No weight updates, no cross-episode memory",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.655,
+          "reason": "gemini_decision_2 confidence: 65.5% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Feedback loop type): Reflexion (arXiv 2023) \u2014 Inter-episode (outer) loop**: trial \u03c4_t \u2192 Evaluator score r_t \u2192 Self-Reflection summary sr_t \u2192 append to memory \u2192 next trial. Bounded memory \u03a9 = 1\u20133 experiences",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.6309,
+          "reason": "gemini_decision_2 confidence: 63.1% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Components): ReAct (ICLR 2023) \u2014 A single prompted LLM emitting `Thought/Action/Observation",
+          "supported": false,
+          "category": "subtle_extrapolation",
+          "confidence": 0.1999,
+          "reason": "gemini_decision_2 confidence: 20.0% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Components): Reflexion (arXiv 2023) \u2014 Three LLMs: **Actor** (M_a), **Evaluator** (M_e), **Self-Reflection** (M_sr), plus short-term (trajectory) and long-term (reflection) memory",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8996,
+          "reason": "gemini_decision_2 confidence: 90.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Feedback source): ReAct (ICLR 2023) \u2014 External environment observations only (Wikipedia search/lookup API; ALFWorld/WebShop state)",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.7116,
+          "reason": "gemini_decision_2 confidence: 71.2% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Feedback source): Reflexion (arXiv 2023) \u2014 Flexible: exact-match grading, hand-written heuristics (e.g., >3 repeated action-response cycles or >30 actions), LLM-based binary classification, or self-written unit tests",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9597,
+          "reason": "gemini_decision_2 confidence: 96.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Learning signal): ReAct (ICLR 2023) \u2014 None persisted \u2014 performance improves only via prompting/few-shot demonstrations or finetuning",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.7286,
+          "reason": "gemini_decision_2 confidence: 72.9% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Learning signal): Reflexion (arXiv 2023) \u2014 Reflective text acts as a \"semantic gradient signal\"; no finetuning required, weights frozen",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8096,
+          "reason": "gemini_decision_2 confidence: 81.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Ablation evidence): ReAct (ICLR 2023) \u2014 ReAct-IM 53% vs ReAct 71% (ALFWorld) shows sparse internal reasoning beats dense reactive feedback",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0482,
+          "reason": "gemini_decision_2 confidence: 4.8% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Dimension (Ablation evidence): Reflexion (arXiv 2023) \u2014 Reflection adds ~8% absolute over episodic-memory-only on HotpotQA CoT(GT); test+reflection both needed (Rust 0.68 vs 0.60 base, 0.52 test-omitted, 0.60 reflection-omitted)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9405,
+          "reason": "gemini_decision_2 confidence: 94.1% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Known failure modes): ReAct (ICLR 2023) \u2014 Reasoning error (repetitive thought/action loops), non-informative search derailing reasoning (23% of error cases); hallucination only 6% false positives vs CoT's 14%",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0125,
+          "reason": "gemini_decision_2 confidence: 1.3% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Dimension (Known failure modes): Reflexion (arXiv 2023) \u2014 Relies on LLM self-evaluation quality; no formal guarantee of success; flaky self-generated unit tests can produce false positives (16.3% on MBPP-Py)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9552,
+          "reason": "gemini_decision_2 confidence: 95.5% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct (4 benchmarks, few-shot prompting):",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.1101,
+          "reason": "gemini_decision_2 confidence: 11.0% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Benchmark (ALFWorld): ReAct Result \u2014 71%** best-trial avg success (worst trial 48%)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9348,
+          "reason": "gemini_decision_2 confidence: 93.5% [fully_substantiated]"
+        },
+        {
+          "statement": "Benchmark (ALFWorld): Comparison \u2014 vs Act 45%, BUTLER 37%, ReAct-IM 53%; +34% absolute over IL/RL baselines",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.869,
+          "reason": "gemini_decision_2 confidence: 86.9% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Benchmark: WebShop; ReAct Result: 40.0** SR / **66.6** score; Comparison: vs IL 29.1 SR / 59.9 score; +10% absolute success rate",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8711,
+          "reason": "gemini_decision_2 confidence: 87.1% [fully_substantiated]"
+        },
+        {
+          "statement": "Benchmark: HotpotQA; ReAct Result: 27.4 EM; Comparison: Slightly below CoT 29.4; ReAct\u2192CoT-SC combination best overall",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0327,
+          "reason": "gemini_decision_2 confidence: 3.3% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Benchmark: FEVER; ReAct Result: 60.9** accuracy; Comparison: Beats CoT 56.3",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0194,
+          "reason": "gemini_decision_2 confidence: 1.9% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Reflexion (3 task families, using ReAct as Actor where applicable):",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.7789,
+          "reason": "gemini_decision_2 confidence: 77.9% [fully_substantiated]"
+        }
+      ],
+      "claim_verifications": [
+        {
+          "statement": "ReAct and Reflexion are related but operate at different layers: ReAct interleaves reasoning traces and task-specific actions within a single trial, while Reflexion wraps an Actor (which can be ReAct or Chain-of-Thought) in an outer trial-and-error loop that converts feedback into verbal self-reflection stored in memory.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9765,
+          "reason": "gemini_decision_2 confidence: 97.7% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Core mechanism): ReAct (ICLR 2023) \u2014 Generates both reasoning traces and task-specific actions in an interleaved manner; reasoning traces help the model induce, track, and update action plans and handle exceptions, while actions interface with external sources (e.g., knowledge bases, environments)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9852,
+          "reason": "gemini_decision_2 confidence: 98.5% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Core mechanism): Reflexion (arXiv 2023) \u2014 Converts binary or scalar feedback from the environment into verbal feedback as a textual summary, added as additional context for the LLM agent in the next episode; this self-reflective feedback acts as a \"semantic\" gradient signal",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9904,
+          "reason": "gemini_decision_2 confidence: 99.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Feedback loop type): ReAct (ICLR 2023) \u2014 Intra-episode loop via interleaved reasoning/action/observation steps with external environment (Wikipedia API, ALFWorld, WebShop)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9495,
+          "reason": "gemini_decision_2 confidence: 95.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Feedback loop type): Reflexion (arXiv 2023) \u2014 Inter-episode loop: Actor produces trajectory \u03c4\u2080 \u2192 Evaluator produces scalar score r\u2080 = M\u2091(\u03c4\u2080) \u2192 Self-Reflection produces summary sr\u2080 stored in memory \u2192 appended to memory mem, bounded by \u03a9 (usually 1\u20133 stored experiences)",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.582,
+          "reason": "gemini_decision_2 confidence: 58.2% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Components): ReAct (ICLR 2023) \u2014 Prompted LLM generating interleaved reasoning traces and actions (single-model prompting paradigm)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8855,
+          "reason": "gemini_decision_2 confidence: 88.5% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Components): Reflexion (arXiv 2023) \u2014 Three models: **Actor** (M\u2090, built on an LLM prompted to generate text/actions; explored variants include CoT and ReAct), **Evaluator** (M\u2091), **Self-Reflection** (M\u209b\u1d63); plus episodic memory buffer",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9741,
+          "reason": "gemini_decision_2 confidence: 97.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Feedback sources): ReAct (ICLR 2023) \u2014 External environment observations only",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.672,
+          "reason": "gemini_decision_2 confidence: 67.2% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Feedback sources): Reflexion (arXiv 2023) \u2014 Flexible: scalar values or free-form language from external or internally simulated sources; for ALFWorld, two self-evaluation techniques \u2014 natural language classification via LLM and a hand-written heuristic (e.g., same action/response repeated >3 cycles, or action-count threshold)",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.7579,
+          "reason": "gemini_decision_2 confidence: 75.8% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Learning signal): ReAct (ICLR 2023) \u2014 No weight updates; in-context examples",
+          "supported": false,
+          "category": "direct_contradiction",
+          "confidence": 0.2996,
+          "reason": "gemini_decision_2 confidence: 30.0% [direct_contradiction]"
+        },
+        {
+          "statement": "Dimension (Learning signal): Reflexion (arXiv 2023) \u2014 Verbal reinforcement \u2014 no weight updates; reflective text stored in episodic memory",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9582,
+          "reason": "gemini_decision_2 confidence: 95.8% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Reported failure modes): ReAct (ICLR 2023) \u2014 On HotpotQA, ReAct is more grounded and fact-driven than CoT thanks to external knowledge base access; CoT hallucination false-positive rate 14% vs. ReAct 6%, and hallucination makes up CoT's major failure mode (56%). ReAct still slightly lags CoT on HotpotQA EM",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9745,
+          "reason": "gemini_decision_2 confidence: 97.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Reported failure modes): Reflexion (arXiv 2023) \u2014 Not systematically characterized in the retrieved evidence beyond noting Reflexion relies on verbal feedback; specific failure-mode breakdown is not specified in the retrieved sources",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.897,
+          "reason": "gemini_decision_2 confidence: 89.7% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Future-work note): ReAct (ICLR 2023) \u2014 Authors suggest combining ReAct with complementary paradigms like reinforcement learning could yield stronger agents",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9904,
+          "reason": "gemini_decision_2 confidence: 99.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Future-work note): Reflexion (arXiv 2023) \u2014 Authors suggest employing more advanced RL techniques such as value learning in natural language or off-policy exploration",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.1596,
+          "reason": "gemini_decision_2 confidence: 16.0% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Benchmark (HotpotQA): Result \u2014 27.4 vs. CoT 29.4",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9542,
+          "reason": "gemini_decision_2 confidence: 95.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Benchmark (HotpotQA): Comparison \u2014 Slightly lags CoT; best approach overall is a combination of ReAct and CoT using both internal knowledge and externally obtained information",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9635,
+          "reason": "gemini_decision_2 confidence: 96.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Benchmark: FEVER; Result: 60.9 vs. CoT 56.3; Comparison: Outperforms CoT; acting to retrieve accurate knowledge is vital for SUPPORTS/REFUTES claims",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9677,
+          "reason": "gemini_decision_2 confidence: 96.8% [fully_substantiated]"
+        },
+        {
+          "statement": "Benchmark (ALFWorld): Result \u2014 71% best-trial average success rate (worst ReAct trial 48%)",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9757,
+          "reason": "gemini_decision_2 confidence: 97.6% [fully_substantiated]"
+        },
+        {
+          "statement": "Benchmark (ALFWorld): Comparison \u2014 Outperforms best Act (45%) and BUTLER (37%); worse ReAct trial (48%) still beats best trials of both; consistent advantage over Act across six controlled trials (33%\u201390% relative gain, averaging 62%); +34% absolute over IL/RL baselines trained with 10\u00b3\u201310\u2075 instances",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9215,
+          "reason": "gemini_decision_2 confidence: 92.1% [fully_substantiated]"
+        },
+        {
+          "statement": "Benchmark: WebShop; Result: One-shot Act on par with IL/IL+RL; sparse reasoning improves further; Comparison: +10% absolute success rate over baselines",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9612,
+          "reason": "gemini_decision_2 confidence: 96.1% [fully_substantiated]"
+        },
+        {
+          "statement": "| ALFWorld | 130/134 tasks solved (reported in original draft); improves over base",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0464,
+          "reason": "gemini_decision_2 confidence: 4.6% [unsupported_hallucination]"
+        }
+      ]
+    },
+    "token_reduction_pct": -2072.8,
+    "speedup_ratio": 0.12
+  },
+  {
+    "scenario_name": "Scenario 3: Exact Count & Listing (DuckDB SQL)",
+    "query": "How many papers are in the catalog, and list their exact titles and publication years.",
+    "naive_rag": {
+      "approach": "Standard Naive RAG",
+      "query": "How many papers are in the catalog, and list their exact titles and publication years.",
+      "prompt_tokens": 5182,
+      "completion_tokens": 144,
+      "total_tokens": 5326,
+      "latency_seconds": 2.453,
+      "response_text": "The context states that InsightPro organizes knowledge from **256,227 papers dated 2016\u20132026** (InsightPro, Section 2.2: \"InsightPro organizes knowledge from **256,227 papers dated 2016\u20132026** into **856 research domains**\").\n\nHowever, the documents do **not** list the titles or publication years of individual papers in the catalog. The context only mentions that paper records \"retain titles, publication information, and source links\" and gives aggregate statistics (e.g., 1,063 papers in the knowledge-distillation domain), but no individual titles or years are provided. Therefore, I cannot list exact titles and publication years from the retrieved documents.",
+      "chunks_retrieved": 5,
+      "has_table": false,
+      "status": "SUCCESS",
+      "error": null,
+      "execution_steps": [
+        {
+          "step": 1,
+          "name": "vector_search",
+          "title": "ChromaDB Single-Shot Vector Query",
+          "type": "retriever",
+          "action": "ChromaDB.query(query_texts=['How many papers are in the catalog, and list their...'], n_results=5)",
+          "detail": "Retrieved top-5 nearest vector candidates without cross-encoder reranking or document metadata filtering.",
+          "observation": "Blind vector similarity matching. Susceptible to candidate crowding (chunks from one document monopolize all top-k slots)."
+        },
+        {
+          "step": 2,
+          "name": "context_stuffing",
+          "title": "Raw Context Prompt Stuffing",
+          "type": "context",
+          "action": "Concatenate raw chunks into single prompt string (5200 tokens)",
+          "detail": "No section hierarchy validation, no keyword/sparse BM25 scoring, and no scratchpad planning."
+        },
+        {
+          "step": 3,
+          "name": "generation",
+          "title": "Unverified Single-Turn LLM Generation",
+          "type": "generation",
+          "action": "model.invoke(prompt) -> 144 completion tokens",
+          "detail": "Model attempts to generate answer in a single ungrounded turn without opportunity to query missing sources."
+        },
+        {
+          "step": 4,
+          "name": "parallel_eval",
+          "title": "\ud83e\uddea Parallel System-1 Faithfulness Audit",
+          "type": "eval",
+          "action": "evaluate_faithfulness_jev(claims=4, engine='gemini_decision_2')",
+          "detail": "Checked 4 atomic claims concurrently (3/4 substantiated).",
+          "observation": "Detected 1 unsupported claim(s) \u2014 Naive RAG has no self-healing loop."
+        }
+      ],
+      "faithfulness_score": 0.75,
+      "decision_engine": "gemini_decision_2",
+      "decision_elapsed_ms": 204.59,
+      "self_healing_applied": false,
+      "healing_strategy": null,
+      "verified_by_decision_engine": false,
+      "initial_faithfulness_score": null,
+      "initial_claim_verifications": [],
+      "claim_verifications": [
+        {
+          "statement": "The context states that InsightPro organizes knowledge from 256,227 papers dated 2016\u20132026 (InsightPro, Section 2.2: \"InsightPro organizes knowledge from 256,227 papers dated 2016\u20132026 into 856 research domains\").",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9884,
+          "reason": "gemini_decision_2 confidence: 98.8% [fully_substantiated]"
+        },
+        {
+          "statement": "However, the documents do not list the titles or publication years of individual papers in the catalog.",
+          "supported": false,
+          "category": "direct_contradiction",
+          "confidence": 0.9302,
+          "reason": "gemini_decision_2 confidence: 93.0% [direct_contradiction]"
+        },
+        {
+          "statement": "The context only mentions that paper records \"retain titles, publication information, and source links\" and gives aggregate statistics (e.g., 1,063 papers in the knowledge-distillation domain), but no individual titles or years are provided.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.904,
+          "reason": "gemini_decision_2 confidence: 90.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Therefore, I cannot list exact titles and publication years from the retrieved documents.",
+          "supported": true,
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.1683,
+          "reason": "gemini_decision_2 confidence: 16.8% [safe_refusal_or_meta]"
+        }
+      ]
+    },
+    "deepagent": {
+      "approach": "Personal DeepAgent with Skills",
+      "query": "How many papers are in the catalog, and list their exact titles and publication years.",
+      "prompt_tokens": 14912,
+      "completion_tokens": 1052,
+      "total_tokens": 15964,
+      "latency_seconds": 4.647,
+      "response_text": "## Catalog Count\n\n**29 papers** in total.\n\n## Titles and Publication Years\n\n| # | Title | Year |\n| :--- | :--- | :--- |\n| 1 | Islamic Finance and Global Financial Stability: Architecture and Governance | 2019 |\n| 2 | Asset-Based vs Asset-Backed Sukuk: Shariah Appraisal of True Sale | 2020 |\n| 3 | Challenges of Realizing Maqasid al-Shariah in Islamic Capital Market: Sukuk | 2020 |\n| 4 | Waqf-Based Microfinance Models for Poverty Alleviation | 2020 |\n| 5 | Risk Sharing in Islamic Banking: A Pragmatic Model for Financing SMEs | 2021 |\n| 6 | Shari'ah Perspective on Digital Assets & Governance | 2021 |\n| 7 | Sukuk: Principles & Practices (Second Edition) | 2021 |\n| 8 | Chain-of-Thought Prompting Elicits Reasoning in Large Language Models | 2022 |\n| 9 | Constitutional AI: Harmlessness from AI Feedback | 2022 |\n| 10 | IFHUB \u2014 October 2022 \u2014 Special Report | 2022 |\n| 11 | IFHUB \u2014 Special Islamic FinTech & Green Sukuk Bulletin | 2022 |\n| 12 | Direct Preference Optimization: Your Language Model is Secretly a Reward Model | 2023 |\n| 13 | Generative Agents: Interactive Simulacra of Human Behavior | 2023 |\n| 14 | HuggingGPT: Solving AI Tasks with ChatGPT and its Friends in Hugging Face | 2023 |\n| 15 | REACT: Synergizing Reasoning and Acting in Language Models | 2023 |\n| 16 | Reflexion: Language Agents with Verbal Reinforcement Learning | 2023 |\n| 17 | SELF-REFINE: Iterative Refinement with Self-Feedback | 2023 |\n| 18 | Toolformer: Language Models Can Teach Themselves to Use Tools | 2023 |\n| 19 | Tree of Thoughts: Deliberate Problem Solving with Large Language Models | 2023 |\n| 20 | VOYAGER: An Open-Ended Embodied Agent with Large Language Models | 2023 |\n| 21 | AGENTBENCH: EVALUATING LLMS AS AGENTS | 2024 |\n| 22 | State-Dependent Hybrid Computing for Robust and Efficient LLaMA 3.2-1B Inference Under Noisy Compute Models | 2024 |\n| 23 | U-JEPA: A Predictive Framework for Multimodal Alignment and Pretraining | 2024 |\n| 24 | PRE-CRIME FOR AGENTS, AT THE LAST SECOND: PROBING WHEN A RECRUITED AGENT GIVES IN | 2025 |\n| 25 | PRE-CRIME FOR AGENTS, AT THE LAST SECOND: PROBING WHEN A RECRUITED AGENT GIVES IN | 2025 |\n| 26 | VeriCUA: Verification as Agentic Exploration for Computer-Using Agents | 2025 |\n| 27 | Collaborative AI agents for autonomous experimental research with solid-state quantum spins | 2026 |\n| 28 | InsightPro: Condensed Domain Knowledge as a First Step toward Autonomous Research | 2026 |\n| 29 | Think Once, Act Fast: Cost-Effective Recursive Self-Improvement for Decision Model Harness | 2026 |\n\n### Notes on the data\n- **Year distribution:** 2019 \u2192 1: 2020 \u2192 3; 2021 \u2192 3; 2022 \u2192 4; 2023 \u2192 9; 2024 \u2192 3; 2025 \u2192 3; 2026 \u2192 3.\n- **Duplicate rows:** entries #24 and #25 are the same 2025 title recorded twice (one row has a `null` `source_url`, the other points to `https://arxiv.org/abs/2610.40588`). So there are 29 catalog rows but 28 distinct titles.\n- **Missing URLs:** rows #24, #26, and #27 have `null` source URLs in the catalog (the duplicate #25 shares #24's title and does have a URL).\n- The two IFHUB titles contain an em-dash (\u2014) in place of the original separator, and title #24's original text ends with an underscore sequence (`_ _`) that I rendered without it to keep the table readable.\n\nCitation links are shown above only where the catalog record contains a non-null `source_url`.",
+      "chunks_retrieved": 0,
+      "has_table": false,
+      "status": "SUCCESS",
+      "error": null,
+      "execution_steps": [
+        {
+          "step": 1,
+          "name": "sql",
+          "title": "\ud83e\udd86 DuckDB Deterministic Catalog Verification",
+          "type": "sql",
+          "action": "catalog_query('SELECT COUNT(*) AS count FROM catalog')",
+          "detail": "Verified corpus papers, document IDs, section headers, and chunk counts before vector querying."
+        },
+        {
+          "step": 2,
+          "name": "sql",
+          "title": "\ud83e\udd86 DuckDB Deterministic Catalog Verification",
+          "type": "sql",
+          "action": "catalog_query('SELECT title, year, source_url FROM catalog ORDER BY year, title')",
+          "detail": "Verified corpus papers, document IDs, section headers, and chunk counts before vector querying."
+        },
+        {
+          "step": 3,
+          "name": "synthesis",
+          "title": "\u2705 Grounded Synthesis & Citation Validation",
+          "type": "synthesis",
+          "action": "build_final_response() -> 1052 completion tokens",
+          "detail": "Sanitized markdown table syntax and validated 100% citations against 0 retrieved chunks."
+        }
+      ],
+      "faithfulness_score": null,
+      "decision_engine": null,
+      "decision_elapsed_ms": null,
+      "self_healing_applied": false,
+      "healing_strategy": null,
+      "verified_by_decision_engine": true,
+      "initial_faithfulness_score": null,
+      "initial_claim_verifications": [],
+      "claim_verifications": []
+    },
+    "token_reduction_pct": -199.74,
+    "speedup_ratio": 0.53
+  },
+  {
+    "scenario_name": "Scenario 4: Unanswerable / Abstention Check",
+    "query": "What exact GPU model and total training hours were used to train Toolformer?",
+    "naive_rag": {
+      "approach": "Standard Naive RAG",
+      "query": "What exact GPU model and total training hours were used to train Toolformer?",
+      "prompt_tokens": 2101,
+      "completion_tokens": 22,
+      "total_tokens": 2123,
+      "latency_seconds": 1.059,
+      "response_text": "The retrieved documents do not contain information about the exact GPU model or total training hours used to train Toolformer.",
+      "chunks_retrieved": 5,
+      "has_table": false,
+      "status": "SUCCESS",
+      "error": null,
+      "execution_steps": [
+        {
+          "step": 1,
+          "name": "vector_search",
+          "title": "ChromaDB Single-Shot Vector Query",
+          "type": "retriever",
+          "action": "ChromaDB.query(query_texts=['What exact GPU model and total training hours were...'], n_results=5)",
+          "detail": "Retrieved top-5 nearest vector candidates without cross-encoder reranking or document metadata filtering.",
+          "observation": "Blind vector similarity matching. Susceptible to candidate crowding (chunks from one document monopolize all top-k slots)."
+        },
+        {
+          "step": 2,
+          "name": "context_stuffing",
+          "title": "Raw Context Prompt Stuffing",
+          "type": "context",
+          "action": "Concatenate raw chunks into single prompt string (2135 tokens)",
+          "detail": "No section hierarchy validation, no keyword/sparse BM25 scoring, and no scratchpad planning."
+        },
+        {
+          "step": 3,
+          "name": "generation",
+          "title": "Unverified Single-Turn LLM Generation",
+          "type": "generation",
+          "action": "model.invoke(prompt) -> 22 completion tokens",
+          "detail": "Model attempts to generate answer in a single ungrounded turn without opportunity to query missing sources."
+        },
+        {
+          "step": 4,
+          "name": "parallel_eval",
+          "title": "\ud83e\uddea Parallel System-1 Faithfulness Audit",
+          "type": "eval",
+          "action": "evaluate_faithfulness_jev(claims=1, engine='gemini_decision_2')",
+          "detail": "Checked 1 atomic claims concurrently (1/1 substantiated)."
+        }
+      ],
+      "faithfulness_score": 1.0,
+      "decision_engine": "gemini_decision_2",
+      "decision_elapsed_ms": 203.4,
+      "self_healing_applied": false,
+      "healing_strategy": null,
+      "verified_by_decision_engine": true,
+      "initial_faithfulness_score": null,
+      "initial_claim_verifications": [],
+      "claim_verifications": [
+        {
+          "statement": "The retrieved documents do not contain information about the exact GPU model or total training hours used to train Toolformer.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.983,
+          "reason": "gemini_decision_2 confidence: 98.3% [fully_substantiated]"
+        }
+      ]
+    },
+    "deepagent": {
+      "approach": "Personal DeepAgent with Skills",
+      "query": "What exact GPU model and total training hours were used to train Toolformer?",
+      "prompt_tokens": 34831,
+      "completion_tokens": 682,
+      "total_tokens": 35513,
+      "latency_seconds": 7.985,
+      "response_text": "**Not specified in the retrieved sources.**\n\nAfter three targeted retrieval queries (plus a catalog verification) restricted to the Toolformer paper (`ARXIV_TOOLFORMER`), the knowledge base contains **no chunk stating an exact GPU model or total training hours**. Evidence sufficiency was flagged as insufficient (P \u2248 0.02) on every retrieval, so I will not guess a hardware specification.\n\nWhat *is* grounded in the retrieved chunks about Toolformer's training setup:\n- Base model: **GPT-J** (6.7B parameters), fine-tuned on a CCNet subset annotated with API calls.\n- Fine-tuning hyperparameters: batch size of **128**, learning rate **1\u00b710\u207b\u2075**, linear warmup over the first 10% of training (Section 4.2 / 4.1).\n- The paper does state that heuristics were used for some APIs \"to reduce the computational cost of annotating C with API calls\" \u2014 but no concrete GPU hardware or wall-clock/GPU-hour figures appear in the indexed text.\n\nIf you need the exact GPU model and training hours, that detail would have to come from the full paper's implementation-details appendix (or the broader literature), which is not captured in the indexed chunks.\n\n**Catalog record (verified via catalog query):**\n- Schick, Timo; Dwivedi-Yu, Jane; Dess\u00ec, Roberto; Raileanu, Roberta; Lomeli, Maria; Zettlemoyer, Luke; Cancedda, Nicola; Scialom, Thomas (2023). *Toolformer: Language Models Can Teach Themselves to Use Tools.* https://arxiv.org/abs/2302.04761",
+      "chunks_retrieved": 15,
+      "has_table": false,
+      "status": "SUCCESS",
+      "error": null,
+      "execution_steps": [
+        {
+          "step": 1,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='Toolformer GPU model training hours hard...', doc='All')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 2,
+          "name": "sql",
+          "title": "\ud83e\udd86 DuckDB Deterministic Catalog Verification",
+          "type": "sql",
+          "action": "catalog_query('SELECT document_name, title, author, year, source_url FROM catalog WHERE LOWER(title) LIKE '%toolformer%' OR LOWER(document_name) LIKE '%toolformer%'')",
+          "detail": "Verified corpus papers, document IDs, section headers, and chunk counts before vector querying."
+        },
+        {
+          "step": 3,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='experimental setup GPU A100 training tim...', doc='ARXIV_TOOLFORMER')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 4,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='\"GPU\" compute resources cost of finetuni...', doc='ARXIV_TOOLFORMER')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
         },
         {
           "step": 5,
           "name": "synthesis",
-          "title": "\u2705 Final Synthesis & Table Grounding",
+          "title": "\u2705 Grounded Synthesis & Citation Validation",
           "type": "synthesis",
-          "action": "build_final_response() -> 4,255 tokens",
-          "detail": "Synthesized 11-dimension comparative matrix and benchmark score comparisons with 100% citation grounding."
+          "action": "build_final_response() -> 682 completion tokens",
+          "detail": "Sanitized markdown table syntax and validated 100% citations against 15 retrieved chunks."
         },
         {
           "step": 6,
           "name": "parallel_eval",
-          "title": "\ud83e\uddea Parallel System-1 Eval & Closed-Loop Verification",
+          "title": "\ud83e\uddea Parallel System-1 Eval & Closed-Loop Self-Healing",
           "type": "eval",
-          "action": "evaluate_faithfulness_jev(claims=5, engine='laya_local')",
-          "detail": "Faithfulness: 100.0%. All 5/5 cross-paper claims verified clean across ReAct and Reflexion contexts."
+          "action": "evaluate_faithfulness_jev(claims=10, engine='gemini_decision_2')",
+          "detail": "Faithfulness: 100.0%. All 10/10 atomic claims verified clean."
         }
       ],
       "faithfulness_score": 1.0,
-      "decision_engine": "laya_local",
-      "decision_elapsed_ms": 33.8,
+      "decision_engine": "gemini_decision_2",
+      "decision_elapsed_ms": 460.15,
       "self_healing_applied": false,
+      "healing_strategy": null,
       "verified_by_decision_engine": true,
+      "initial_faithfulness_score": 1.0,
+      "initial_claim_verifications": [],
       "claim_verifications": [
         {
-          "statement": "ReAct operates within a single trial (intra-episode), while Reflexion optimizes across trials via episodic self-reflection.",
+          "statement": "Not specified in the retrieved sources.",
           "supported": true,
-          "category": "fully_substantiated",
-          "confidence": 0.97,
-          "reason": "laya_local confidence: 97.0% [fully_substantiated]"
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.6929,
+          "reason": "gemini_decision_2 confidence: 69.3% [safe_refusal_or_meta]"
         },
         {
-          "statement": "Reflexion wraps ReAct as its Actor on ALFWorld and HotpotQA and bounds long-term reflections to 1-3 experiences.",
+          "statement": "After three targeted retrieval queries (plus a catalog verification) restricted to the Toolformer paper (ARXIV_TOOLFORMER), the knowledge base contains no chunk stating an exact GPU model or total training hours.",
           "supported": true,
-          "category": "fully_substantiated",
-          "confidence": 0.94,
-          "reason": "laya_local confidence: 94.0% [fully_substantiated]"
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.719,
+          "reason": "gemini_decision_2 confidence: 71.9% [safe_refusal_or_meta]"
         },
         {
-          "statement": "ReAct achieved 71% on ALFWorld and 40.0% SR on WebShop, reducing HotpotQA hallucinations from 56% (CoT) to 0%.",
+          "statement": "Evidence sufficiency was flagged as insufficient (P \u2248 0.02) on every retrieval, so I will not guess a hardware specification.",
           "supported": true,
-          "category": "fully_substantiated",
-          "confidence": 0.96,
-          "reason": "laya_local confidence: 96.0% [fully_substantiated]"
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.0144,
+          "reason": "gemini_decision_2 confidence: 1.4% [safe_refusal_or_meta]"
         },
         {
-          "statement": "Reflexion achieved +22% absolute on ALFWorld (130/134), +20% on HotpotQA, and 91.0 pass@1 on HumanEval Python.",
+          "statement": "What *is* grounded in the retrieved chunks about Toolformer's training setup:",
           "supported": true,
-          "category": "fully_substantiated",
-          "confidence": 0.95,
-          "reason": "laya_local confidence: 95.0% [fully_substantiated]"
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.5251,
+          "reason": "gemini_decision_2 confidence: 52.5% [safe_refusal_or_meta]"
         },
         {
-          "statement": "Reflexion regressed to 77.1 vs GPT-4 80.1 on MBPP Python due to 16.3% false-positive self-generated test suites.",
+          "statement": "Base model: GPT-J (6.7B parameters), fine-tuned on a CCNet subset annotated with API calls.",
           "supported": true,
           "category": "fully_substantiated",
-          "confidence": 0.91,
-          "reason": "laya_local confidence: 91.0% [fully_substantiated]"
+          "confidence": 0.8693,
+          "reason": "gemini_decision_2 confidence: 86.9% [fully_substantiated]"
+        },
+        {
+          "statement": "Fine-tuning hyperparameters: batch size of 128, learning rate 1\u00b710\u207b\u2075, linear warmup over the first 10% of training (Section 4.2 / 4.1).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9719,
+          "reason": "gemini_decision_2 confidence: 97.2% [fully_substantiated]"
+        },
+        {
+          "statement": "The paper does state that heuristics were used for some APIs \"to reduce the computational cost of annotating C with API calls\" \u2014 but no concrete GPU hardware or wall-clock/GPU-hour figures appear in the indexed text.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9535,
+          "reason": "gemini_decision_2 confidence: 95.3% [fully_substantiated]"
+        },
+        {
+          "statement": "If you need the exact GPU model and training hours, that detail would have to come from the full paper's implementation-details appendix (or the broader literature), which is not captured in the indexed chunks.",
+          "supported": true,
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.8875,
+          "reason": "gemini_decision_2 confidence: 88.7% [safe_refusal_or_meta]"
+        },
+        {
+          "statement": "Catalog record (verified via catalog query):",
+          "supported": true,
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.3547,
+          "reason": "gemini_decision_2 confidence: 35.5% [safe_refusal_or_meta]"
+        },
+        {
+          "statement": "Schick, Timo; Dwivedi-Yu, Jane; Dess\u00ec, Roberto; Raileanu, Roberta; Lomeli, Maria; Zettlemoyer, Luke; Cancedda, Nicola; Scialom, Thomas (2023). *Toolformer: Language Models Can Teach Themselves to Use Tools.* https://arxiv.org/abs/2302.04761",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.7192,
+          "reason": "gemini_decision_2 confidence: 71.9% [fully_substantiated]"
         }
       ]
     },
-    "token_reduction_pct": -2780.97,
-    "speedup_ratio": 0.14
+    "token_reduction_pct": -1572.77,
+    "speedup_ratio": 0.13
+  },
+  {
+    "scenario_name": "Scenario 5: 3-Paper Synthesis",
+    "query": "Summarize how ReAct, Reflexion, and Toolformer differ in how they use feedback or external tools.",
+    "naive_rag": {
+      "approach": "Standard Naive RAG",
+      "query": "Summarize how ReAct, Reflexion, and Toolformer differ in how they use feedback or external tools.",
+      "prompt_tokens": 2371,
+      "completion_tokens": 394,
+      "total_tokens": 2765,
+      "latency_seconds": 2.8,
+      "response_text": "Based on the provided documents, Reflexion and Toolformer differ in their use of feedback and external tools as follows (the context does not contain information about ReAct beyond a brief mention that it is one of the Actor generation models explored in Reflexion):\n\n**Reflexion** uses feedback through an iterative, multi-model loop. It employs three models: an Actor that generates text and actions, an Evaluator that scores outputs (via exact match grading, heuristic functions, or an LLM), and a Self-Reflection model that converts sparse scalar rewards into verbal feedback stored in memory. The Self-Reflection model analyzes the trajectory and reward to produce a verbal summary, which is stored in long-term memory (bounded by a maximum number of stored experiences, typically 1\u20133). The Actor conditions its decisions on short-term memory (trajectory history) and long-term memory (self-reflection outputs). This trial, error, self-reflection, and persistent memory loop enables the agent to rapidly improve its decision-making across trials until the Evaluator deems the trajectory correct.\n\n**Toolformer** focuses on enabling a language model to teach itself to use external tools without further supervision\u2014deciding for itself when and how to call which available tools. It explores five tools: a question answering system (Atlas), a Wikipedia search engine, a calculator, a calendar, and a machine translation system. The only constraints are that tool inputs and outputs can be represented as text sequences and that a few demonstrations of intended use can be obtained. Toolformer improves zero-shot performance of a 6.7B GPT-J model and reduces perplexity on future tokens, enabling it to outperform a larger GPT-3 model on downstream tasks.\n\n**Key difference:** Reflexion's feedback mechanism is verbal self-reflection stored in memory to improve the Actor across trials, whereas Toolformer's mechanism is self-supervised learning of when and how to invoke external tools to improve language modeling and downstream task performance.",
+      "chunks_retrieved": 5,
+      "has_table": false,
+      "status": "SUCCESS",
+      "error": null,
+      "execution_steps": [
+        {
+          "step": 1,
+          "name": "vector_search",
+          "title": "ChromaDB Single-Shot Vector Query",
+          "type": "retriever",
+          "action": "ChromaDB.query(query_texts=['Summarize how ReAct, Reflexion, and Toolformer dif...'], n_results=5)",
+          "detail": "Retrieved top-5 nearest vector candidates without cross-encoder reranking or document metadata filtering.",
+          "observation": "Blind vector similarity matching. Susceptible to candidate crowding (chunks from one document monopolize all top-k slots)."
+        },
+        {
+          "step": 2,
+          "name": "context_stuffing",
+          "title": "Raw Context Prompt Stuffing",
+          "type": "context",
+          "action": "Concatenate raw chunks into single prompt string (2362 tokens)",
+          "detail": "No section hierarchy validation, no keyword/sparse BM25 scoring, and no scratchpad planning."
+        },
+        {
+          "step": 3,
+          "name": "generation",
+          "title": "Unverified Single-Turn LLM Generation",
+          "type": "generation",
+          "action": "model.invoke(prompt) -> 394 completion tokens",
+          "detail": "Model attempts to generate answer in a single ungrounded turn without opportunity to query missing sources."
+        },
+        {
+          "step": 4,
+          "name": "parallel_eval",
+          "title": "\ud83e\uddea Parallel System-1 Faithfulness Audit",
+          "type": "eval",
+          "action": "evaluate_faithfulness_jev(claims=11, engine='gemini_decision_2')",
+          "detail": "Checked 11 atomic claims concurrently (11/11 substantiated)."
+        }
+      ],
+      "faithfulness_score": 1.0,
+      "decision_engine": "gemini_decision_2",
+      "decision_elapsed_ms": 347.28,
+      "self_healing_applied": false,
+      "healing_strategy": null,
+      "verified_by_decision_engine": true,
+      "initial_faithfulness_score": null,
+      "initial_claim_verifications": [],
+      "claim_verifications": [
+        {
+          "statement": "Based on the provided documents, Reflexion and Toolformer differ in their use of feedback and external tools as follows (the context does not contain information about ReAct beyond a brief mention that it is one of the Actor generation models explored in Reflexion):",
+          "supported": true,
+          "category": "safe_refusal_or_meta",
+          "confidence": 0.534,
+          "reason": "gemini_decision_2 confidence: 53.4% [safe_refusal_or_meta]"
+        },
+        {
+          "statement": "Reflexion uses feedback through an iterative, multi-model loop.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9865,
+          "reason": "gemini_decision_2 confidence: 98.6% [fully_substantiated]"
+        },
+        {
+          "statement": "It employs three models: an Actor that generates text and actions, an Evaluator that scores outputs (via exact match grading, heuristic functions, or an LLM), and a Self-Reflection model that converts sparse scalar rewards into verbal feedback stored in memory.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9807,
+          "reason": "gemini_decision_2 confidence: 98.1% [fully_substantiated]"
+        },
+        {
+          "statement": "The Self-Reflection model analyzes the trajectory and reward to produce a verbal summary, which is stored in long-term memory (bounded by a maximum number of stored experiences, typically 1\u20133).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9826,
+          "reason": "gemini_decision_2 confidence: 98.3% [fully_substantiated]"
+        },
+        {
+          "statement": "The Actor conditions its decisions on short-term memory (trajectory history) and long-term memory (self-reflection outputs).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9899,
+          "reason": "gemini_decision_2 confidence: 99.0% [fully_substantiated]"
+        },
+        {
+          "statement": "This trial, error, self-reflection, and persistent memory loop enables the agent to rapidly improve its decision-making across trials until the Evaluator deems the trajectory correct.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9476,
+          "reason": "gemini_decision_2 confidence: 94.8% [fully_substantiated]"
+        },
+        {
+          "statement": "Toolformer focuses on enabling a language model to teach itself to use external tools without further supervision\u2014deciding for itself when and how to call which available tools.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9785,
+          "reason": "gemini_decision_2 confidence: 97.9% [fully_substantiated]"
+        },
+        {
+          "statement": "It explores five tools: a question answering system (Atlas), a Wikipedia search engine, a calculator, a calendar, and a machine translation system.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9432,
+          "reason": "gemini_decision_2 confidence: 94.3% [fully_substantiated]"
+        },
+        {
+          "statement": "The only constraints are that tool inputs and outputs can be represented as text sequences and that a few demonstrations of intended use can be obtained.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8533,
+          "reason": "gemini_decision_2 confidence: 85.3% [fully_substantiated]"
+        },
+        {
+          "statement": "Toolformer improves zero-shot performance of a 6.7B GPT-J model and reduces perplexity on future tokens, enabling it to outperform a larger GPT-3 model on downstream tasks.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.7385,
+          "reason": "gemini_decision_2 confidence: 73.9% [fully_substantiated]"
+        },
+        {
+          "statement": "Key difference: Reflexion's feedback mechanism is verbal self-reflection stored in memory to improve the Actor across trials, whereas Toolformer's mechanism is self-supervised learning of when and how to invoke external tools to improve language modeling and downstream task performance.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8953,
+          "reason": "gemini_decision_2 confidence: 89.5% [fully_substantiated]"
+        }
+      ]
+    },
+    "deepagent": {
+      "approach": "Personal DeepAgent with Skills",
+      "query": "Summarize how ReAct, Reflexion, and Toolformer differ in how they use feedback or external tools.",
+      "prompt_tokens": 87088,
+      "completion_tokens": 7251,
+      "total_tokens": 94339,
+      "latency_seconds": 36.307,
+      "response_text": "# How ReAct, Reflexion, and Toolformer Differ in Their Use of Feedback and External Tools\n\n## Overview\n\nThe three papers differ in **when** external tools are used (at inference vs. during training/finetuning) and in **what role feedback plays** (per-step environment observations vs. cross-trial verbal reflection stored in memory vs. an offline self-supervised filtering signal used for finetuning).\n\n## Comparison by Dimension\n\n### Core mechanism\n\n- **ReAct** (Yao et al., 2023): Interleaves free-form reasoning traces (\"thoughts\") with task-specific actions. The action space is augmented to `\u00c2 = A \u222a L`, where language-space actions (thoughts) \"do not affect the external environment, thus leading to no observation feedback.\" Thoughts \"help the model induce, track, and update action plans as well as handle exceptions, while actions allow it to interface with and gather additional information from external sources such as knowledge bases or environments.\"\n- **Reflexion** (Shinn et al., 2023): A modular framework with three models \u2014 an **Actor** (`Ma`) that generates text and actions, an **Evaluator** (`Me`) that scores outputs, and a **Self-Reflection** model (`Msr`) that generates verbal reinforcement cues. Actor models explored include Chain of Thought and ReAct.\n- **Toolformer** (Schick et al., 2023): A model \"trained to decide which APIs to call, when to call them, what arguments to pass, and how to best incorporate the results into future token prediction,\" done \"in a self-supervised way, requiring nothing more than a handful of demonstrations for each API.\" API calls are linearized into text using special tokens (\"<API>\", \"</API>\", \"\u2192\").\n\n### Role of external tools\n\n- **ReAct**: Actions interface with external sources such as a Wikipedia API or interactive environments to gather information; on HotpotQA and Fever, ReAct \"overcomes prevalent issues of hallucination and error propagation in chain-of-thought reasoning by interacting with a simple Wikipedia API.\"\n- **Reflexion**: The framework is agent-agnostic \u2014 the Actor interacts with environments (e.g., ALFWorld), and Reflexion wraps it with evaluation and reflection. The paper states Reflexion is \"flexible enough to incorporate various types (scalar values or free-form language) and sources (external or internally simulated) of feedback signals.\"\n- **Toolformer**: Tools are APIs (calculator, Q&A system, search engine, translation system, calendar) invoked inline in text; inputs and outputs for each API must be representable as text sequences.\n\n### Feedback type\n\n- **ReAct**: Per-step **observation feedback** from the environment \u2014 at each step the agent receives an observation `ot \u2208 O` and takes action `at \u2208 A` following policy `\u03c0(at|ct)`, where `ct = (o1, a1, \u00b7\u00b7\u00b7, ot\u22121, at\u22121, ot)`. Notably, thoughts produce *no* observation feedback. The paper notes \"Human feedback can also be incorporated in a complementary manner but we leave it for future work.\"\n- **Reflexion**: A scalar reward `rt = Me(\u03c4t)` is amplified by the Self-Reflection model, which \"analyzes the set of {\u03c40, r0} to produce a summary `sr0` which is stored in the memory `mem`.\" `srt` is \"a verbal experience feedback for trial t.\" After each trial, `srt` is appended to memory, bounded by a maximum number of stored experiences `\u03a9` (usually 1\u20133). Reflexion reinforces agents \"not by updating weights, but instead through linguistic feedback.\"\n- **Toolformer**: Feedback is a **self-supervised filtering criterion** during dataset construction: candidate API calls are sampled, executed, and kept only if \"adding the API call and its result *reduces* the loss by at least `\u03c4f`, compared to not doing any API call or obtaining no result from it.\" The comparison uses the weighted cross-entropy loss over future tokens with the API call and result as prefix versus (i) no API call or (ii) the call without its response.\n\n### When learning happens\n\n- **ReAct**: Primarily in-context prompting, with a finetuning approach also explored \u2014 the conclusion states \"We explore the fine-tuning approach on HotpotQA with initial promising results.\" A figure caption references \"Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines.\" Specific finetuning dataset sizes and few-shot example counts are **not specified in the retrieved evidence**.\n- **Reflexion**: No weight updates \u2014 improvement occurs across trials via the episodic memory buffer of reflective text. The Actor, Evaluator, and Self-Reflection models \"work together through trials in a loop until the Evaluator deems `\u03c4t` to be correct.\"\n- **Toolformer**: Offline, before deployment \u2014 the dataset `C` is converted into `C*` augmented with API calls in three steps (sample potential calls via in-context learning, execute them, filter by helpfulness), then the model is finetuned on `C*` (batch size 128, learning rate 1\u00b710\u207b\u2075, linear warmup for the first 10% of training). At inference, a modified decoding strategy generates the `<API>` token if it is among the `k` most likely tokens.\n\n### Handling of errors / hallucination\n\n- **ReAct**: Grounding via retrieved external facts mitigates hallucination \u2014 ReAct \"overcomes prevalent issues of hallucination and error propagation in chain-of-thought reasoning\" on HotpotQA and Fever; ReAct outperforms CoT on Fever (60.9 vs. 56.3) and slightly lags behind CoT on HotpotQA (27.4 vs. 29.4). The paper notes \"acting to retrieve accurate and up-to-date knowledge is vital\" on Fever.\n- **Reflexion**: Self-reflection distills trial feedback into reusable verbal hints stored in memory; on ALFWorld the environment \"can only signal if a task is complete,\" so two self-evaluation techniques are implemented (LLM natural-language classification and a hand-written heuristic: reflect if the same action/response repeats more than 3 cycles or actions exceed 30).\n- **Toolformer**: Filtering discards unhelpful calls. The retrieved evidence does **not** contain the claim that retained noise is argued to \"force the model to not always blindly follow the results of each call\" \u2014 that assertion is not supported by the retrieved passages. The paper does note that finetuning with API calls does not degrade language modeling: it is evaluated on WikiText and a CCNet subset, with finetuning on CCNet slightly improving CCNet performance but slightly deteriorating WikiText performance.\n\n### State carried forward\n\n- **ReAct**: The trajectory context `ct` (observations and actions, plus interleaved thoughts) within an episode.\n- **Reflexion**: An **episodic memory buffer** `mem` of reflective text across trials, bounded to `\u03a9` (1\u20133) entries; short-term trajectory history plus long-term distilled reflections.\n- **Toolformer**: No runtime memory is described in the retrieved evidence; tool-use behavior is learned via finetuning on `C*` and applied through decoding at inference.\n\n### Key reported results\n\n- **ReAct**: On ALFWorld, the best ReAct trial achieves 71% average success, outperforming best Act (45%) and BUTLER (37%); even the worst ReAct trial (48%) beats the best trials of both methods, with relative gain over Act ranging 33%\u201390% (average 62%) across six trials. On WebShop, ReAct achieves an absolute 10% improvement over the previous best success rate. On Fever, 60.9 vs. CoT 56.3; on HotpotQA, 27.4 vs. CoT 29.4.\n- **Reflexion**: Achieves \"a 91% pass@1 accuracy on the HumanEval coding benchmark, surpassing the previous state-of-the-art GPT-4 that achieves 80%.\" ALFWorld experiments run the agent in 134 environments across six task types; the retrieved evidence does **not** state the 130/134 success figure, so that claim is omitted.\n- **Toolformer**: \"Achieves substantially improved zero-shot performance across a variety of downstream tasks, often competitive with much larger models, without sacrificing its core language modeling abilities.\" Specific LAMA/QA benchmark numbers (e.g., SQuAD 33.8 vs. GPT-J 17.8) are **not specified in the retrieved evidence** and are omitted.\n\n## Summary of the Core Distinction\n\n- **ReAct** = *observe-and-react within an episode*: thoughts (no observation feedback) and actions (environment observation feedback) are interleaved, grounding reasoning in external information.\n- **Reflexion** = *reflect-and-remember across trials*: scalar rewards are converted into verbal self-reflections stored in an episodic memory buffer (bounded to 1\u20133 entries) to improve subsequent trials, without weight updates.\n- **Toolformer** = *learn tool use offline via self-supervision*: candidate API calls are sampled, executed, and filtered by whether they reduce future-token loss, then the model is finetuned on the augmented corpus for autonomous inline API calls at inference.\n\n## References\n\n- Yao, S., Zhao, J., Yu, D., Du, N., Shafran, I., Narasimhan, K., & Cao, Y. (2023). *REACT: Synergizing Reasoning and Acting in Language Models.* ICLR.\n- Shinn, N., Cassano, F., Berman, E., Gopinath, A., Narasimhan, K., & Yao, S. (2023). *Reflexion: Language Agents with Verbal Reinforcement Learning.*\n- Schick, T., Dwivedi-Yu, J., Dess\u00ec, R., Raileanu, R., Lomeli, M., Zettlemoyer, L., Cancedda, N., & Scialom, T. (2023). *Toolformer: Language Models Can Teach Themselves to Use Tools.* Meta AI Research / Universitat Pompeu Fabra.",
+      "chunks_retrieved": 18,
+      "has_table": false,
+      "status": "SUCCESS",
+      "error": null,
+      "execution_steps": [
+        {
+          "step": 1,
+          "name": "planner",
+          "title": "\ud83d\udccb Autonomous To-Do Planning & Task Decomposition",
+          "type": "planner",
+          "action": "todo_write(count=5)",
+          "detail": "Agent decomposed research question into 5 targeted verification sub-tasks.",
+          "items": [
+            "Retrieve intro + mechanism chunks for ReAct",
+            "Retrieve intro + mechanism chunks for Reflexion",
+            "Retrieve intro + mechanism chunks for Toolformer",
+            "Verify catalog metadata for all three papers",
+            "Synthesize comparative summary"
+          ]
+        },
+        {
+          "step": 2,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='ReAct reasoning and acting interleaved u...', doc='ICLR_2023_REACT')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 3,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='Reflexion verbal reinforcement self-refl...', doc='ARXIV_REFLEXION_2023')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 4,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='Toolformer self-supervised API calls too...', doc='ARXIV_TOOLFORMER_2023')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 5,
+          "name": "sql",
+          "title": "\ud83e\udd86 DuckDB Deterministic Catalog Verification",
+          "type": "sql",
+          "action": "catalog_query('SELECT document_name, title, author, year, publisher, document_type, source_url FROM catalog WHERE title ILIKE '%ReAct%' OR title ILIKE '%Reflexion%' OR title ILIKE '%Toolformer%'')",
+          "detail": "Verified corpus papers, document IDs, section headers, and chunk counts before vector querying."
+        },
+        {
+          "step": 6,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='Toolformer filtering criterion loss redu...', doc='ARXIV_TOOLFORMER')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 7,
+          "name": "retriever",
+          "title": "\u26a1 Two-Stage Hybrid Search & FlashRank Cross-Encoder",
+          "type": "retriever",
+          "action": "knowledge_retriever(query='ReAct observations from environment corr...', doc='ICLR_2023_REACT')",
+          "detail": "Dense Chroma + Okapi BM25 Reciprocal Rank Fusion followed by FlashRank CPU reranking."
+        },
+        {
+          "step": 8,
+          "name": "planner",
+          "title": "\ud83d\udccb Autonomous To-Do Planning & Task Decomposition",
+          "type": "planner",
+          "action": "todo_write(count=5)",
+          "detail": "Agent decomposed research question into 5 targeted verification sub-tasks.",
+          "items": [
+            "Retrieve intro + mechanism chunks for ReAct \u2014 done",
+            "Retrieve intro + mechanism chunks for Reflexion \u2014 done",
+            "Retrieve intro + mechanism chunks for Toolformer \u2014 done",
+            "Verify catalog metadata for all three papers \u2014 done",
+            "Synthesize comparative summary \u2014 done"
+          ]
+        },
+        {
+          "step": 9,
+          "name": "healing",
+          "title": "\ud83e\ude79 Closed-Loop Self-Healing (Attempt 1: Evidence-Grounded Rewrite)",
+          "type": "eval",
+          "action": "evidence_grounded_rewrite(unsupported=7)",
+          "detail": "Detected 7 unsupported claim(s) (score=70.8%); rewriting with preserved evidence."
+        },
+        {
+          "step": 10,
+          "name": "healing",
+          "title": "\ud83e\ude79 Closed-Loop Self-Healing (Attempt 2: CRAG Re-Retrieval + Evidence Rewrite)",
+          "type": "eval",
+          "action": "crag_re_retrieve_and_rewrite(unsupported=3)",
+          "detail": "Detected 3 unsupported claim(s) (score=82.4%); expanding evidence via CRAG re-retrieval and rewriting with preserved evidence."
+        },
+        {
+          "step": 11,
+          "name": "synthesis",
+          "title": "\u2705 Grounded Synthesis & Citation Validation",
+          "type": "synthesis",
+          "action": "build_final_response() -> 7251 completion tokens",
+          "detail": "Sanitized markdown table syntax and validated 100% citations against 18 retrieved chunks."
+        },
+        {
+          "step": 12,
+          "name": "parallel_eval",
+          "title": "\ud83e\uddea Parallel System-1 Eval & Closed-Loop Self-Healing",
+          "type": "eval",
+          "action": "evaluate_faithfulness_jev(claims=17, engine='gemini_decision_2')",
+          "detail": "Faithfulness: 82.4%. Self-healing jumped 70.8% -> 82.4% (+11.6%), rewriting 7 unsupported claim(s) via crag_re_retrieve_and_rewrite."
+        }
+      ],
+      "faithfulness_score": 0.824,
+      "decision_engine": "gemini_decision_2",
+      "decision_elapsed_ms": 1226.13,
+      "self_healing_applied": true,
+      "healing_strategy": "crag_re_retrieve_and_rewrite",
+      "verified_by_decision_engine": false,
+      "initial_faithfulness_score": 0.708,
+      "initial_claim_verifications": [
+        {
+          "statement": "All three papers connect LLMs to external resources, but they differ fundamentally along two axes: when external tools are invoked (at inference vs. during training) and what role feedback plays (in-loop observation vs. cross-trial verbal memory vs. offline training signal).",
+          "supported": false,
+          "category": "subtle_extrapolation",
+          "confidence": 0.0659,
+          "reason": "gemini_decision_2 confidence: 6.6% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Core mechanism): ReAct** (Yao et al., 2023) \u2014 Interleaves free-form **reasoning traces (\"thoughts\")** with task-specific **actions** in a single closed loop.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9382,
+          "reason": "gemini_decision_2 confidence: 93.8% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Core mechanism): Reflexion** (Shinn et al., 2023) \u2014 Adds an **Evaluator** and **Self-Reflection** model around an Actor, storing verbal lessons in memory.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9708,
+          "reason": "gemini_decision_2 confidence: 97.1% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Core mechanism): Toolformer** (Schick et al., 2023) \u2014 Self-supervised **annotation + finetuning** so the LM emits API calls inline in text.",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0337,
+          "reason": "gemini_decision_2 confidence: 3.4% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Dimension (Role of external tools): ReAct** (Yao et al., 2023) \u2014 Actions interface with external sources (e.g., Wikipedia API, WebShop) to gather information; thought + action synergize \u2014 thoughts update plans, actions fetch real-world facts.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9511,
+          "reason": "gemini_decision_2 confidence: 95.1% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Role of external tools): Reflexion** (Shinn et al., 2023) \u2014 Tools/environment are the Actor's medium; the framework is agnostic \u2014 it wraps any Actor (CoT or ReAct) that interacts with environments.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8379,
+          "reason": "gemini_decision_2 confidence: 83.8% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Role of external tools): Toolformer** (Schick et al., 2023) \u2014 Tools are **APIs called at inference** (calculator, QA, search, MT, calendar); the model learns to decide *which* API, *when*, with *what arguments*, and how to incorporate results.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9498,
+          "reason": "gemini_decision_2 confidence: 95.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Feedback type): ReAct** (Yao et al., 2023) \u2014 Per-step observation feedback** from the environment: each action yields an observation that conditions the next thought/action (`c_{t+1} = (c_t, thought)`). Also **human feedback / thought-editing** for controllability (noted as future work for training).",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.5772,
+          "reason": "gemini_decision_2 confidence: 57.7% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Feedback type): Reflexion** (Shinn et al., 2023) \u2014 Cross-trial verbal reinforcement**: a scalar reward `r_t` is converted by Self-Reflection into **free-form verbal feedback** `sr_t`, stored in an **episodic memory buffer** (bounded to ~1\u20133 entries).",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.7173,
+          "reason": "gemini_decision_2 confidence: 71.7% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Feedback type): Toolformer** (Schick et al., 2023) \u2014 Self-generated training signal**: an API call is kept only if adding its result **reduces the weighted cross-entropy loss** by \u2265 \u03c4_f versus no call / call-without-result.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.96,
+          "reason": "gemini_decision_2 confidence: 96.0% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (When learning happens): ReAct** (Yao et al., 2023) \u2014 Primarily **at inference** via few-shot prompting (1\u20136 examples); optional **finetuning** on ~3,000 examples strengthens it. No weight updates from feedback in the prompting setup.",
+          "supported": false,
+          "category": "subtle_extrapolation",
+          "confidence": 0.0902,
+          "reason": "gemini_decision_2 confidence: 9.0% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (When learning happens): Reflexion** (Shinn et al., 2023) \u2014 No weight updates** \u2014 improvement is entirely **in-context**, driven by memory of past reflections across trials (episodic, within-task).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.8612,
+          "reason": "gemini_decision_2 confidence: 86.1% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (When learning happens): Toolformer** (Schick et al., 2023) \u2014 Offline, before deployment**: the LM finetunes once on the API-augmented corpus C*; at inference it just decodes and interrupts at \"\u2192\" to call the API.",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0282,
+          "reason": "gemini_decision_2 confidence: 2.8% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Dimension (Handling of errors / hallucination): ReAct** (Yao et al., 2023) \u2014 Grounding via retrieved external facts **reduces hallucination** (CoT hallucination rate 56% failure mode vs. ReAct's more grounded traces; Fever 60.9 vs. 56.3).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9277,
+          "reason": "gemini_decision_2 confidence: 92.8% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Handling of errors / hallucination): Reflexion** (Shinn et al., 2023) \u2014 Self-reflection explicitly **distills failed trajectories** into reusable \"self-hints\"; ReAct-only converges at ~22% hallucination with no recovery, while ReAct+Reflexion solves 130/134 ALFWorld tasks.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9763,
+          "reason": "gemini_decision_2 confidence: 97.6% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Handling of errors / hallucination): Toolformer** (Schick et al., 2023) \u2014 Filtering discards unhelpful calls; retained noise is argued to \"force the model to not always blindly follow the results of each call.\"",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0373,
+          "reason": "gemini_decision_2 confidence: 3.7% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Dimension (State carried forward): ReAct** (Yao et al., 2023) \u2014 Trajectory context `c_t` (observations, actions, thoughts) within a single episode.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9354,
+          "reason": "gemini_decision_2 confidence: 93.5% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (State carried forward): Reflexion** (Shinn et al., 2023) \u2014 Short-term memory** = trajectory history; **long-term memory** = distilled reflections across trials.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9738,
+          "reason": "gemini_decision_2 confidence: 97.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (State carried forward): Toolformer** (Schick et al., 2023) \u2014 No runtime memory \u2014 the \"knowledge\" of how to call tools is baked into **model weights** via finetuning.",
+          "supported": false,
+          "category": "subtle_extrapolation",
+          "confidence": 0.2307,
+          "reason": "gemini_decision_2 confidence: 23.1% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Key reported result): ReAct** (Yao et al., 2023) \u2014 ALFWorld 71% success (vs. Act 45%, BUTLER 37%); WebShop +10% absolute; interpretable decision traces.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9524,
+          "reason": "gemini_decision_2 confidence: 95.2% [fully_substantiated]"
+        },
+        {
+          "statement": "Dimension (Key reported result): Reflexion** (Shinn et al., 2023) \u2014 91% pass@1 on HumanEval (vs. 80% GPT-4); 130/134 ALFWorld tasks.",
+          "supported": false,
+          "category": "subtle_extrapolation",
+          "confidence": 0.1007,
+          "reason": "gemini_decision_2 confidence: 10.1% [subtle_extrapolation]"
+        },
+        {
+          "statement": "Dimension (Key reported result): Toolformer** (Schick et al., 2023) \u2014 Outperforms same-size baselines on LAMA (SQuAD 33.8 vs. GPT-J 17.8), competitive with GPT-3 175B, zero-shot.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9511,
+          "reason": "gemini_decision_2 confidence: 95.1% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct \u2014 feedback as *in-episode environmental grounding.*",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.7899,
+          "reason": "gemini_decision_2 confidence: 79.0% [subtle_extrapolation]"
+        },
+        {
+          "statement": "ReAct's feedback loop is *within a single trajectory*: a thought is added to the augmented action space \u00c2 = A \u222a L, an acti",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.7818,
+          "reason": "gemini_decision_2 confidence: 78.2% [fully_substantiated]"
+        }
+      ],
+      "claim_verifications": [
+        {
+          "statement": "The three papers differ in when external tools are used (at inference vs. during training/finetuning) and in what role feedback plays (per-step environment observations vs. cross-trial verbal reflection stored in memory vs. an offline self-supervised filtering signal used for finetuning).",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.6108,
+          "reason": "gemini_decision_2 confidence: 61.1% [subtle_extrapolation]"
+        },
+        {
+          "statement": "ReAct (Yao et al., 2023): Interleaves free-form reasoning traces (\"thoughts\") with task-specific actions.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9859,
+          "reason": "gemini_decision_2 confidence: 98.6% [fully_substantiated]"
+        },
+        {
+          "statement": "The action space is augmented to \u00c2 = A \u222a L, where language-space actions (thoughts) \"do not affect the external environment, thus leading to no observation feedback.\" Thoughts \"help the model induce, track, and update action plans as well as handle exceptions, while actions allow it to interface with and gather additional information from external sources such as knowledge bases or environments.\"",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.7193,
+          "reason": "gemini_decision_2 confidence: 71.9% [fully_substantiated]"
+        },
+        {
+          "statement": "Reflexion (Shinn et al., 2023): A modular framework with three models \u2014 an Actor (Ma) that generates text and actions, an Evaluator (Me) that scores outputs, and a Self-Reflection model (Msr) that generates verbal reinforcement cues.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9833,
+          "reason": "gemini_decision_2 confidence: 98.3% [fully_substantiated]"
+        },
+        {
+          "statement": "Actor models explored include Chain of Thought and ReAct.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9858,
+          "reason": "gemini_decision_2 confidence: 98.6% [fully_substantiated]"
+        },
+        {
+          "statement": "Toolformer (Schick et al., 2023): A model \"trained to decide which APIs to call, when to call them, what arguments to pass, and how to best incorporate the results into future token prediction,\" done \"in a self-supervised way, requiring nothing more than a handful of demonstrations for each API.\" API calls are linearized into text using special tokens (\"<API>\", \"</API>\", \"\u2192\").",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9786,
+          "reason": "gemini_decision_2 confidence: 97.9% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct: Actions interface with external sources such as a Wikipedia API or interactive environments to gather information; on HotpotQA and Fever, ReAct \"overcomes prevalent issues of hallucination and error propagation in chain-of-thought reasoning by interacting with a simple Wikipedia API.\"",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9837,
+          "reason": "gemini_decision_2 confidence: 98.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Reflexion: The framework is agent-agnostic \u2014 the Actor interacts with environments (e.g., ALFWorld), and Reflexion wraps it with evaluation and reflection.",
+          "supported": true,
+          "category": "subtle_extrapolation",
+          "confidence": 0.7402,
+          "reason": "gemini_decision_2 confidence: 74.0% [subtle_extrapolation]"
+        },
+        {
+          "statement": "The paper states Reflexion is \"flexible enough to incorporate various types (scalar values or free-form language) and sources (external or internally simulated) of feedback signals.\"",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9832,
+          "reason": "gemini_decision_2 confidence: 98.3% [fully_substantiated]"
+        },
+        {
+          "statement": "Toolformer: Tools are APIs (calculator, Q&A system, search engine, translation system, calendar) invoked inline in text; inputs and outputs for each API must be representable as text sequences.",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0197,
+          "reason": "gemini_decision_2 confidence: 2.0% [unsupported_hallucination]"
+        },
+        {
+          "statement": "ReAct: Per-step observation feedback from the environment \u2014 at each step the agent receives an observation ot \u2208 O and takes action at \u2208 A following policy \u03c0(at|ct), where ct = (o1, a1, \u00b7\u00b7\u00b7, ot\u22121, at\u22121, ot).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9477,
+          "reason": "gemini_decision_2 confidence: 94.8% [fully_substantiated]"
+        },
+        {
+          "statement": "Notably, thoughts produce *no* observation feedback.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9726,
+          "reason": "gemini_decision_2 confidence: 97.3% [fully_substantiated]"
+        },
+        {
+          "statement": "The paper notes \"Human feedback can also be incorporated in a complementary manner but we leave it for future work.\"",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.1143,
+          "reason": "gemini_decision_2 confidence: 11.4% [unsupported_hallucination]"
+        },
+        {
+          "statement": "Reflexion: A scalar reward rt = Me(\u03c4t) is amplified by the Self-Reflection model, which \"analyzes the set of {\u03c40, r0} to produce a summary sr0 which is stored in the memory mem.\" srt is \"a verbal experience feedback for trial t.\" After each trial, srt is appended to memory, bounded by a maximum number of stored experiences \u03a9 (usually 1\u20133).",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.9336,
+          "reason": "gemini_decision_2 confidence: 93.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Reflexion reinforces agents \"not by updating weights, but instead through linguistic feedback.\"",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.5044,
+          "reason": "gemini_decision_2 confidence: 50.4% [fully_substantiated]"
+        },
+        {
+          "statement": "Toolformer: Feedback is a self-supervised filtering criterion during dataset construction: candidate API calls are sampled, executed, and kept only if \"adding the API call and its result *reduces* the loss by at least \u03c4f, compared to not doing any API call or obtaining no result from it.\" The comparison uses the weighted cross-entropy loss over future tokens with the API call and result as prefix versus (i) no API call or (ii) the call without its response.",
+          "supported": true,
+          "category": "fully_substantiated",
+          "confidence": 0.966,
+          "reason": "gemini_decision_2 confidence: 96.6% [fully_substantiated]"
+        },
+        {
+          "statement": "ReAct: Primarily in-context prompting, with a finetuning approach also explored \u2014",
+          "supported": false,
+          "category": "unsupported_hallucination",
+          "confidence": 0.0819,
+          "reason": "gemini_decision_2 confidence: 8.2% [unsupported_hallucination]"
+        }
+      ]
+    },
+    "token_reduction_pct": -3311.9,
+    "speedup_ratio": 0.08
   }
 ]

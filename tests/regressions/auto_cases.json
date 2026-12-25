@@ -87,5 +87,118 @@
     ],
     "ticket_id": "err_20261219_080307_bd897a",
     "resolved_layer": "prompt_rule"
+  },
+  {
+    "trace_id": "run_20261224_071145_3c1f4b",
+    "query": "Compare ReAct and Reflexion on ALFWorld and WebShop results.",
+    "failure_category": "hallucination",
+    "reasons": [
+      "self_healing_triggered",
+      "high_latency=103259ms",
+      "layout_table_pipe_mismatch: unclosed markdown table row"
+    ],
+    "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
+    "created_at": "2026-12-24T07:13:33.160261+00:00",
+    "mock_chunks": [
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_011",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS]\n## Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS\n\n**Results** ReAct outperforms Act on both ALFWorld (Table 3) and Webshop (Table 4). On ALFWorld, the best ReAct trial achieves an average success rate of 71%, significantly outperforming the best Act (45%)"
+      },
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_002",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > ABSTRACT",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > ABSTRACT]\n## ABSTRACT\n\nWhile large language models (LLMs) have demonstrated impressive performance across tasks in language understanding and interactive decision making, their abilities for reasoning (e.g. chain-of-thought prompting) and acting (e.g. action plan generation) have primarily been studied as separate topics. In this paper, we explore the use of LLMs to generate both reasoning traces and task-specific actions in an interleaved manner, allowi"
+      },
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_010",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS]\n## Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS\n\nWe also test ReAct on two language-based interactive decision-making tasks, ALFWorld and WebShop, both of which feature complex environments that require agents to act over long horizons with sparse reward"
+      },
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_004",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 1 INTRODUCTION",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 1 INTRODUCTION]\n## 1 INTRODUCTION\n\nWe conduct empirical evaluations of ReAct and state-of-the-art baselines on four diverse benchmarks: question answering (HotPotQA, Yang et al., 2018), fact verification (Fever, Thorne et al., 2018), text-based game (ALFWorld, Shridhar et al., 2020b), and webpage navigation (WebShop, Yao et al., 2022). For HotPotQA and Fever, with access to a Wikipedia API that the model can interact with, ReAct outperforms vanilla actio"
+      }
+    ]
+  },
+  {
+    "trace_id": "run_20261224_073300_48489e",
+    "query": "What exact GPU model and total training hours were used to train Toolformer?",
+    "failure_category": "hallucination",
+    "reasons": [
+      "high_latency=38034ms"
+    ],
+    "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
+    "created_at": "2026-12-24T07:33:41.506309+00:00",
+    "mock_chunks": [
+      {
+        "chunk_id": "ARXIV_TOOLFORMER_chunk_017",
+        "document_name": "ARXIV_TOOLFORMER",
+        "header_path": "Toolformer: Language Models Can Teach Themselves to Use Tools > 6 Related Work",
+        "chunk_content": "[Document: Toolformer: Language Models Can Teach Themselves to Use Tools | Section: Toolformer: Language Models Can Teach Themselves to Use Tools > 6 Related Work]\n## 6 Related Work\n\nreduce perplexity on future tokens. Toolformer considerably improves zero-shot performance of a 6.7B parameter GPT-J model, enabling it to even outperform a much larger GPT-3 model on a range of different downstream tasks."
+      },
+      {
+        "chunk_id": "ARXIV_TOOLFORMER_chunk_012",
+        "document_name": "ARXIV_TOOLFORMER",
+        "header_path": "Toolformer: Language Models Can Teach Themselves to Use Tools > 4 Experiments > 4.2.5 Temporal Datasets",
+        "chunk_content": "[Document: Toolformer: Language Models Can Teach Themselves to Use Tools | Section: Toolformer: Language Models Can Teach Themselves to Use Tools > 4 Experiments > 4.2.5 Temporal Datasets]\n## 4.2.5 Temporal Datasets\n\nTo investigate the calendar API\u2019s utility, we evaluate all models on TEMPLAMA (Dhingra et al., 2022) and a new dataset that we call DATESET. TEMPLAMA is a dataset built from Wikidata that contains cloze queries about facts that change with time (e.g., \u201cCristiano Ronaldo plays for ___\u201d) as well as the correct answer for the years between 2010 and 2020. DATESET, described in Appendi"
+      },
+      {
+        "chunk_id": "ARXIV_TOOLFORMER_chunk_009",
+        "document_name": "ARXIV_TOOLFORMER",
+        "header_path": "Toolformer: Language Models Can Teach Themselves to Use Tools > 4 Experiments > 4.2.2 Math Datasets",
+        "chunk_content": "[Document: Toolformer: Language Models Can Teach Themselves to Use Tools | Section: Toolformer: Language Models Can Teach Themselves to Use Tools > 4 Experiments > 4.2.2 Math Datasets]\n## 4.2.2 Math Datasets\n\nWe test mathematical reasoning abilities on ASDiv (Miao et al., 2020), SVAMP (Patel et al., 2021) and the MAWPS benchmark (Koncel-Kedziorski et al., 2016). We again account for the fact that we test all models in a zero-shot setup by using a more lenient evaluation criterion: As the required output is always a number, we simply check for the first \n\n|**Model**|**ASDiv**|**SVAMP**|**MAWPS*"
+      },
+      {
+        "chunk_id": "ARXIV_TOOLFORMER_chunk_014",
+        "document_name": "ARXIV_TOOLFORMER",
+        "header_path": "Toolformer: Language Models Can Teach Themselves to Use Tools > 4 Experiments > 4.3 Language Modeling",
+        "chunk_content": "[Document: Toolformer: Language Models Can Teach Themselves to Use Tools | Section: Toolformer: Language Models Can Teach Themselves to Use Tools > 4 Experiments > 4.3 Language Modeling]\n## 4.3 Language Modeling\n\nIn addition to verifying improved performance on various downstream tasks, we also want to ensure that language modeling performance of Toolformer does not degrade through our finetuning with API calls. To this end, we evaluate our models on two language modeling datasets: WikiText (Merity et al., 2017) and a subset of 10,000 randomly selected documents from CCNet (Wenzek et al., 2020"
+      }
+    ]
+  },
+  {
+    "trace_id": "run_20261224_075109_f45561",
+    "query": "Compare ReAct and Toolformer in how they interact with external tools.",
+    "failure_category": "hallucination",
+    "reasons": [
+      "status=fail",
+      "faithfulness=0.73<0.80",
+      "faithfulness_below_threshold: 0.73 < 0.80",
+      "layout_table_pipe_mismatch: unclosed markdown table row"
+    ],
+    "expected_behavior": "faithfulness_score >= 0.80 with zero unsupported claims",
+    "created_at": "2026-12-24T07:51:40.985882+00:00",
+    "mock_chunks": [
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_016",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 6 CONCLUSION > ETHICS STATEMENT",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 6 CONCLUSION > ETHICS STATEMENT]\n## ETHICS STATEMENT\n\nReAct prompts large language models to generate more human interpretable, diagnosable, and controllable task-solving trajectories than previous methods. However, hooking up a large language model with an action space to interact with external environments (e.g. the web, physical environments) has potential dangers, e.g. looking up inappropriate or private information, or taking harmful actions in an e"
+      },
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_002",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > ABSTRACT",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > ABSTRACT]\n## ABSTRACT\n\nWhile large language models (LLMs) have demonstrated impressive performance across tasks in language understanding and interactive decision making, their abilities for reasoning (e.g. chain-of-thought prompting) and acting (e.g. action plan generation) have primarily been studied as separate topics. In this paper, we explore the use of LLMs to generate both reasoning traces and task-specific actions in an interleaved manner, allowi"
+      },
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_011",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS]\n## Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS\n\n**Results** ReAct outperforms Act on both ALFWorld (Table 3) and Webshop (Table 4). On ALFWorld, the best ReAct trial achieves an average success rate of 71%, significantly outperforming the best Act (45%)"
+      },
+      {
+        "chunk_id": "ICLR_2023_REACT_chunk_005",
+        "document_name": "ICLR_2023_REACT",
+        "header_path": "REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 2 REAC T: SYNERGIZING RE ASONING + ACT ING",
+        "chunk_content": "[Document: REACT: Synergizing Reasoning and Acting in Language Models | Section: REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 2 REAC T: SYNERGIZING RE ASONING + ACT ING]\n## 2 REAC T: SYNERGIZING RE ASONING + ACT ING\n\nConsider a general setup of an agent interacting with an environment for task solving. At time step _t_ , an agent receives an observation _ot \u2208O_ from the environment and takes an action _at \u2208A_ following some policy _\u03c0_ ( _at|ct_ ), where _ct_ = ( _o_ 1 _, a_ 1 _, \u00b7 \u00b7 \u00b7 , ot\u2212_ 1 _, at\u2212_ 1 _, ot_ ) is the _context_ to the agent. Learning a policy is challenging wh"
+      }
+    ]
   }
 ]

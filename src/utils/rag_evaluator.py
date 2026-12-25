@@ -320,6 +320,7 @@ def evaluate_faithfulness_jev(
                     "subtle_extrapolation": "Partially supported, but stretches beyond the context.",
                     "direct_contradiction": "Explicitly contradicts facts in the context.",
                     "unsupported_hallucination": "No supporting basis in the context.",
+                    "safe_refusal_or_meta": "A refusal, caveat, scope note, or process meta-commentary rather than a factual claim about the sources.",
                 },
                 "instructions": f"Classify the exact factual relationship between the statement '{c}' and the context."
             }
@@ -328,7 +329,7 @@ def evaluate_faithfulness_jev(
             state=combined_context,
             questions=questions,
             prefer_engine=prefer_engine,
-            api_key=key or None
+            api_key=key if prefer_engine.lower() == "jev" else None
         )
         answers = dec_res.get("answers", {})
         batch_engine = dec_res.get("engine", "decision_model")
@@ -349,10 +350,10 @@ def evaluate_faithfulness_jev(
             elif probs and choice_verdict in probs:
                 prob = float(probs[choice_verdict])
             else:
-                prob = 1.0 if choice_verdict == "fully_substantiated" else 0.0
+                prob = 1.0 if choice_verdict in ("fully_substantiated", "safe_refusal_or_meta") else 0.0
 
             supported = (
-                (choice_verdict == "fully_substantiated")
+                (choice_verdict in ("fully_substantiated", "safe_refusal_or_meta"))
                 or (prob >= 0.80 and choice_verdict != "direct_contradiction")
                 or (prob >= 0.50 and choice_verdict not in ("direct_contradiction", "unsupported_hallucination"))
             )
@@ -533,11 +534,13 @@ def evaluate_answer_relevance_jev(
 
     from src.utils.decision_engine import execute_decision
 
+    rel_default_engine = os.environ.get("DECISION_ENGINE") or "auto"
+    rel_prefer_engine = os.environ.get("EVAL_DECISION_ENGINE", rel_default_engine)
     dec_res = execute_decision(
         state=state,
         questions=questions,
-        prefer_engine=os.environ.get("EVAL_DECISION_ENGINE", "auto"),
-        api_key=key
+        prefer_engine=rel_prefer_engine,
+        api_key=key if rel_prefer_engine.lower() == "jev" else None
     )
     answers = dec_res.get("answers", {})
     ans = answers.get("relevance", {})

@@ -87,6 +87,10 @@ When a tool or post-synthesis verification reports an issue:
 
 ## 📦 Pluggable Skills Directory
 
+> **Two `SKILL.md` locations — quick mental model:**
+> - **`src/skills/*/SKILL.md`** = **Runtime agent skills** loaded dynamically by `SkillRegistry` when answering user queries.
+> - **`.agents/skills/*/SKILL.md`** = **Developer/ops workflow playbooks** (`live-arena-qa`, `profiling-arena-latency`, `self-healing-loop`) used when testing, profiling, or auditing this repo — not loaded as runtime tools.
+
 | Skill Name | Specification File | Capabilities & Tools |
 | :--- | :--- | :--- |
 | **`catalog_skill`** | `src/skills/catalog/SKILL.md` | DuckDB deterministic SQL querying over `data/catalog.csv` (`catalog_query`). |
@@ -102,3 +106,4 @@ When a tool or post-synthesis verification reports an issue:
 - **Pipe Sanitization**: Always escape or replace pipe characters in table titles (`|` $\to$ `—`).
 - **Citation Integrity**: Only cite URLs obtained directly from `data/catalog.csv` or verified chunks. Never fabricate links.
 - **Evidence Grounding & Abstention**: If retrieved passages do not contain a requested number, date, or benchmark, explicitly state that it is not specified in the retrieved sources rather than guessing.
+- **Early-Stop Abstention Guard (Cost & Latency)**: For a specific factual lookup (e.g., exact GPU, hours, score), run at most **2–3 distinct `knowledge_retriever` calls** (verifying the exact `document_name` via `catalog_query` before filtering). If evidence is still missing or `evidence_gate.sufficient` is `false`, **stop searching immediately** and give a **concise** abstention — do not retry 5+ phrasings or write a long speculative essay.

@@ -42,6 +42,8 @@ Every retrieved chunk returned by `knowledge_retriever` adheres to this structur
 2. **Sufficiency Gate**:
    - For comparative queries, ensure at least **3 to 4 substantive chunks per paper** (target 8 chunks total) before concluding retrieval.
 3. **Targeted Filtering**:
-   - Use `document_filter` (e.g. `'ICLR_2023_REACT'`) when targeting a specific publication to eliminate cross-contamination from unrelated papers.
-4. **Virtual Workspace Scratchpad Offloading**:
+   - Always verify the exact `document_name` via `catalog_query` before passing `document_filter` (e.g. `'ICLR_2023_REACT'`, not guessed year suffixes) to avoid wasted retries.
+4. **Early-Stop Abstention Rule**:
+   - If **2–3 distinct targeted queries** still return missing details or `evidence_gate.sufficient` is `false`, **stop searching immediately** and report concisely that the requested detail is not specified in the retrieved sources. Do not burn extra hops re-phrasing unanswerable queries.
+5. **Virtual Workspace Scratchpad Offloading**:
    - When processing more than 6 chunks, write intermediate notes into `/workspace/comparison_notes.md` via `write_file` to keep the context window lean and prevent token dilution.
