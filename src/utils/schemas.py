@@ -79,6 +79,7 @@ class TaskTraceLog(BaseModel):
     decision_elapsed_ms: Optional[float] = None
     faithfulness_score: Optional[float] = None
     flagged_claims: List[Dict[str, Any]] = Field(default_factory=list)
+    evidence_gate_signals: List[Dict[str, Any]] = Field(default_factory=list)
     answer_relevance_score: Optional[float] = None
     self_healing_applied: bool = False
     healing_strategy: Optional[str] = None

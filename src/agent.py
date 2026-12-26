@@ -285,6 +285,19 @@ def _record_run_trace(
             for fc in list(getattr(init_faith, "unsupported_claims", None) or [])[:6]
         ]
 
+        evidence_gate_signals = [
+            {
+                "document_name": c.get("document_name"),
+                "engine": c["evidence_gate"].get("engine"),
+                "sufficiency_prob": c["evidence_gate"].get("sufficiency_prob"),
+                "sufficient": c["evidence_gate"].get("sufficient"),
+                "conflict_prob": c["evidence_gate"].get("conflict_prob"),
+                "has_conflict": c["evidence_gate"].get("has_conflict"),
+            }
+            for c in (outcome.observed_chunks or [])
+            if isinstance(c, dict) and isinstance(c.get("evidence_gate"), dict)
+        ][:6]
+
         trace = TaskTraceLog(
             run_id=run_id,
             timestamp=datetime.now(timezone.utc).isoformat(),
@@ -297,6 +310,7 @@ def _record_run_trace(
             decision_elapsed_ms=outcome.decision_elapsed_ms,
             faithfulness_score=outcome.faithfulness_score,
             flagged_claims=flagged_claims,
+            evidence_gate_signals=evidence_gate_signals,
             answer_relevance_score=outcome.answer_relevance_score,
             self_healing_applied=outcome.self_healing_applied,
             healing_strategy=outcome.healing_strategy,

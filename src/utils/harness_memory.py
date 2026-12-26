@@ -260,6 +260,15 @@ def write_spec_card(
     else:
         lines.append("- **QA Reason:** Flagged for triage")
 
+    gate_signals = list(_trace_field(raw_trace, "evidence_gate_signals", None) or [])
+    if gate_signals:
+        first_gate = gate_signals[0] if isinstance(gate_signals[0], dict) else {}
+        lines.append(
+            f"- **Evidence Gate:** sufficient={first_gate.get('sufficient')} "
+            f"(P={first_gate.get('sufficiency_prob')}) | conflict={first_gate.get('has_conflict')} "
+            f"(P={first_gate.get('conflict_prob')}) | calls={len(gate_signals)}"
+        )
+
     if flagged_claims:
         lines.append(f"## Flagged Claims & Clues ({len(flagged_claims)})")
         for fc in flagged_claims[:4]:
