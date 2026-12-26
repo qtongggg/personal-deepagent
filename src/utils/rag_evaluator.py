@@ -352,11 +352,14 @@ def evaluate_faithfulness_jev(
             else:
                 prob = 1.0 if choice_verdict in ("fully_substantiated", "safe_refusal_or_meta") else 0.0
 
-            supported = (
-                (choice_verdict in ("fully_substantiated", "safe_refusal_or_meta"))
-                or (prob >= 0.80 and choice_verdict != "direct_contradiction")
-                or (prob >= 0.50 and choice_verdict not in ("direct_contradiction", "unsupported_hallucination"))
-            )
+            if "noul" in q_ans:
+                supported = (
+                    (choice_verdict in ("fully_substantiated", "safe_refusal_or_meta"))
+                    or (prob >= 0.80 and choice_verdict != "direct_contradiction")
+                    or (prob >= 0.50 and choice_verdict not in ("direct_contradiction", "unsupported_hallucination"))
+                )
+            else:
+                supported = choice_verdict in ("fully_substantiated", "safe_refusal_or_meta")
 
             reason = f"{batch_engine} confidence: {prob*100:.1f}% [{choice_verdict}]"
             batch_verifications.append(
@@ -504,6 +507,8 @@ def evaluate_answer_relevance_jev(
     Sub-300ms evaluation returning a continuous score (0.0 to 1.0) and confidence distribution
     with zero output token fees.
     """
+    rel_default_engine = os.environ.get("DECISION_ENGINE") or "auto"
+    rel_prefer_engine = os.environ.get("EVAL_DECISION_ENGINE", rel_default_engine).lower()
     key = api_key or os.environ.get("JEV_API_KEY", "").strip()
     if not key:
         try:
@@ -511,7 +516,7 @@ def evaluate_answer_relevance_jev(
             key = (get_settings().JEV_API_KEY or "").strip()
         except Exception:
             pass
-    if not key:
+    if rel_prefer_engine == "jev" and not key:
         raise ValueError("JEV_API_KEY not configured.")
 
     if not response_text or len(response_text.strip()) < 10:

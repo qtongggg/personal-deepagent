@@ -103,6 +103,9 @@ def test_run_benchmark_suite_file_export():
         mock_model = MockChatModel(responses=[
             "Naive answer 1", "Agent answer 1",
             "Naive answer 2", "Agent answer 2",
+            "Naive answer 3", "Agent answer 3",
+            "Naive answer 4", "Agent answer 4",
+            "Naive answer 5", "Agent answer 5",
         ])
 
         results = run_benchmark_suite(
@@ -111,13 +114,13 @@ def test_run_benchmark_suite_file_export():
             md_output_path=md_path,
         )
 
-        assert len(results) == 2
+        assert len(results) == 5
         assert os.path.exists(json_path)
         assert os.path.exists(md_path)
 
         with open(json_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-            assert len(data) == 2
+            assert len(data) == 5
             assert "scenario_name" in data[0]
             assert "naive_rag" in data[0]
             assert "deepagent" in data[0]

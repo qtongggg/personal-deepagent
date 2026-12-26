@@ -385,6 +385,12 @@ def run_closed_loop_self_healing(
                         )
                     )
                     if healed_text:
+                        if in_tok or out_tok:
+                            outcome.prompt_tokens_added += in_tok
+                            outcome.completion_tokens_added += out_tok
+                        elif token_counter:
+                            outcome.prompt_tokens_added += token_counter(critique)
+                            outcome.completion_tokens_added += token_counter(healed_text)
                         t_re_rel = time.perf_counter()
                         re_rel = rag_eval.evaluate_answer_relevance_with_fallback(query, healed_text, model=model)
                         re_rel_ms = round((time.perf_counter() - t_re_rel) * 1000.0, 2)
@@ -401,12 +407,6 @@ def run_closed_loop_self_healing(
                             outcome.self_healing_applied = True
                             outcome.healing_strategy = "relevance_rewrite"
                             outcome.verified_by_decision_engine = re_rel.score >= relevance_threshold
-                            if in_tok or out_tok:
-                                outcome.prompt_tokens_added += in_tok
-                                outcome.completion_tokens_added += out_tok
-                            elif token_counter:
-                                outcome.prompt_tokens_added += token_counter(critique)
-                                outcome.completion_tokens_added += token_counter(healed_text)
                 else:
                     outcome.verified_by_decision_engine = rel.score >= relevance_threshold
             except Exception as exc:
@@ -550,7 +550,7 @@ def run_closed_loop_self_healing(
         re_audit = evaluator(healed_text, contexts, model)
         reaudit_ms = round((time.perf_counter() - t_reaudit) * 1000.0, 2)
         if re_audit is None:
-            best_text = healed_text
+            # Do not emit unverified healed_text paired with an earlier draft's score
             break
 
         outcome.stage_events.append(

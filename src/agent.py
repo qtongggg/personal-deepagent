@@ -1,3 +1,4 @@
+import contextvars
 from datetime import datetime, timezone
 import json
 import logging
@@ -37,15 +38,22 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-_TODOS: List[str] = []
+_TODOS_VAR: contextvars.ContextVar[Optional[List[str]]] = contextvars.ContextVar("agent_todos", default=None)
 _AGENT_CACHE: Dict[Tuple[Any, ...], Any] = {}
 _AGENT_CACHE_LOCK = threading.Lock()
 
 
+def _get_or_create_todos() -> List[str]:
+    items = _TODOS_VAR.get()
+    if items is None:
+        items = []
+        _TODOS_VAR.set(items)
+    return items
+
+
 def reset_todos() -> None:
-    """Clear the per-run in-memory todo list."""
-    global _TODOS
-    _TODOS = []
+    """Reset the per-run context-local todo list with a fresh list instance."""
+    _TODOS_VAR.set([])
 
 
 def clear_agent_cache() -> None:
@@ -100,12 +108,13 @@ def execute_skill_tool(tool_name: str, parameters: Any = None) -> str:
 @tool("todo_write")
 def todo_write(todos: Any) -> str:
     """Record or update research plan tasks and to-do items. Pass each task on a new line or as a list."""
-    global _TODOS
     if isinstance(todos, list):
-        _TODOS = [str(item).strip() for item in todos if str(item).strip()]
+        items = [str(item).strip() for item in todos if str(item).strip()]
     else:
-        _TODOS = [item.strip() for item in str(todos).split("\n") if item.strip()]
-    return f"Updated todo list with {len(_TODOS)} items."
+        items = [item.strip() for item in str(todos).split("\n") if item.strip()]
+    current = _get_or_create_todos()
+    current[:] = items
+    return f"Updated todo list with {len(current)} items."
 
 
 @tool("write_to_dos")
@@ -117,10 +126,10 @@ def write_to_dos(todos: Any) -> str:
 @tool("todo_read")
 def todo_read() -> str:
     """Read the current research to-do list."""
-    global _TODOS
-    if not _TODOS:
+    items = _TODOS_VAR.get() or []
+    if not items:
         return "Todo list is currently empty."
-    return "\n".join(f"- {item}" for item in _TODOS)
+    return "\n".join(f"- {item}" for item in items)
 
 
 

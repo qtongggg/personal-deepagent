@@ -89,6 +89,8 @@ def _rerank_with_jev(
     
     Pruning Gate: Drops candidates with score = P(strong) + 0.5 * P(partial) < threshold.
     """
+    default_engine = os.environ.get("DECISION_ENGINE") or "auto"
+    rerank_engine = os.environ.get("RERANKER_DECISION_ENGINE", default_engine).lower()
     key = api_key or os.environ.get("JEV_API_KEY", "").strip()
     if not key:
         try:
@@ -96,7 +98,9 @@ def _rerank_with_jev(
             key = (get_settings().JEV_API_KEY or "").strip()
         except Exception:
             pass
-    if not key:
+    if rerank_engine == "jev" and not key:
+        return None
+    if rerank_engine == "auto" and not key and os.environ.get("DISABLE_LOCAL_LAYA") == "1":
         return None
 
     if not candidates:
@@ -132,8 +136,8 @@ def _rerank_with_jev(
         decision_res = execute_decision(
             state=state_text,
             questions=questions,
-            prefer_engine=os.environ.get("RERANKER_DECISION_ENGINE", default_engine),
-            api_key=key
+            prefer_engine=rerank_engine,
+            api_key=key if rerank_engine == "jev" else None
         )
         answers = decision_res.get("answers", {})
         engine_used = decision_res.get("engine", "decision_model")
