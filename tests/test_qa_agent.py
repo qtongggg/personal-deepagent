@@ -924,3 +924,123 @@ def test_verify_ticket_uses_fast_synthesis_replay_over_cached_chroma_chunks(tmp_
     assert res["replay_mode"] == "fast_synthesis"
     assert call_count["n"] == 1
     assert res["tokens"] == {"prompt_tokens": 900, "completion_tokens": 35, "total_tokens": 935}
+
+
+def test_audit_surfaces_flagged_claims_and_leaked_snippet_in_spec_card(tmp_path):
+    """Spec Card and qa_findings must expose exact Jev flagged claims and matched QA snippet."""
+    from scripts.qa_agent import audit_pending_traces
+    from src.utils.harness_memory import load_error_tickets
+    from src.utils.schemas import TaskTraceLog
+
+    log_path = tmp_path / "runs.jsonl"
+    tickets_path = tmp_path / "tickets.jsonl"
+    cursor_path = tmp_path / "cursor.json"
+    cards_dir = tmp_path / "cards"
+    mem_dir = tmp_path / "mem"
+    reg_path = tmp_path / "auto.json"
+    reg_path.write_text("[]", encoding="utf-8")
+    catalog = tmp_path / "catalog.csv"
+    catalog.write_text("Document Name,Title,Author,Year,Publisher,Type,URL\nD,T,A,2024,P,Paper,https://x.test/1\n", encoding="utf-8")
+    rubric = tmp_path / "rubric.json"
+    rubric.write_text("[]", encoding="utf-8")
+
+    trace = TaskTraceLog(
+        run_id="run_clues_1",
+        timestamp="2026-12-20T00:00:00Z",
+        query="Compare Pick 2",
+        faithfulness_score=0.913,
+        self_healing_applied=True,
+        flagged_claims=[{"statement": "Act beats ReAct on Pick 2", "category": "direct_contradiction", "reason": "18%"}],
+        final_answer="I have sufficient evidence to respond. ReAct 41.",
+        observed_chunks=[{"chunk_id": "D_1", "document_name": "D", "chunk_content": "Pick 2 tied at 41."}],
+    )
+    log_path.write_text(trace.model_dump_json() + "\n", encoding="utf-8")
+
+    res = audit_pending_traces(
+        log_path=str(log_path),
+        tickets_path=str(tickets_path),
+        cursor_path=str(cursor_path),
+        rubric_path=str(rubric),
+        cards_dir=str(cards_dir),
+        memory_dir=str(mem_dir),
+        catalog_path=str(catalog),
+        regressions_path=str(reg_path),
+        auto_export_regressions=False,
+    )
+    assert res["tickets_created"] == 1
+    saved_t = load_error_tickets(str(tickets_path))[0]
+    assert saved_t.qa_findings["flagged_claims"][0]["statement"] == "Act beats ReAct on Pick 2"
+    assert "I have sufficient" in saved_t.qa_findings["reason"]
+    card_txt = (cards_dir / f"{saved_t.ticket_id}.md").read_text(encoding="utf-8")
+    assert "## Flagged Claims & Clues" in card_txt
+    assert "Act beats ReAct on Pick 2" in card_txt
+    assert len(card_txt.splitlines()) <= 45
+
+
+def test_infer_category_from_findings_accurate_labels():
+    from scripts.qa_agent import _infer_category_from_findings
+
+    assert _infer_category_from_findings(["high_latency=38034ms"]) == "latency"
+    assert _infer_category_from_findings(["layout_table_pipe_mismatch: unclosed row"]) == "formatting"
+    assert _infer_category_from_findings(["citation_url_mismatch: bad link"]) == "citation"
+    assert _infer_category_from_findings(["retrieval_insufficient"]) == "retrieval_miss"
+    assert _infer_category_from_findings(["high_latency=40000ms", "faithfulness_below_threshold: 0.65 < 0.80"]) == "hallucination"
+
+
+def test_audit_real_bugs_only_skips_warnings_but_keeps_real_failures(tmp_path):
+    from scripts.qa_agent import audit_pending_traces
+    from src.utils.harness_memory import load_error_tickets
+    from src.utils.schemas import TaskTraceLog
+
+    log_path = tmp_path / "runs.jsonl"
+    tickets_path = tmp_path / "tickets.jsonl"
+    cursor_path = tmp_path / "cursor.json"
+    cards_dir = tmp_path / "cards"
+    mem_dir = tmp_path / "mem"
+    reg_path = tmp_path / "auto.json"
+    reg_path.write_text("[]", encoding="utf-8")
+    catalog = tmp_path / "catalog.csv"
+    catalog.write_text("Document Name,Title,Author,Year,Publisher,Type,URL\nD,T,A,2024,P,Paper,https://x.test/1\n", encoding="utf-8")
+    rubric = tmp_path / "rubric.json"
+    rubric.write_text("[]", encoding="utf-8")
+
+    # Warning-only: self-healed with high faithfulness + slow run
+    t_warn = TaskTraceLog(
+        run_id="run_warn_1",
+        timestamp="2026-12-24T00:00:00Z",
+        query="Good rescued query",
+        faithfulness_score=0.92,
+        self_healing_applied=True,
+        latency_ms=42000.0,
+        status="pass",
+        final_answer="Accurate answer.",
+    )
+    # Real failure: faithfulness below 0.80
+    t_real = TaskTraceLog(
+        run_id="run_real_1",
+        timestamp="2026-12-24T00:01:00Z",
+        query="Bad ungrounded query",
+        faithfulness_score=0.62,
+        self_healing_applied=False,
+        status="fail",
+        final_answer="Hallucinated claim.",
+    )
+    log_path.write_text(t_warn.model_dump_json() + "\n" + t_real.model_dump_json() + "\n", encoding="utf-8")
+
+    res = audit_pending_traces(
+        log_path=str(log_path),
+        tickets_path=str(tickets_path),
+        cursor_path=str(cursor_path),
+        rubric_path=str(rubric),
+        cards_dir=str(cards_dir),
+        memory_dir=str(mem_dir),
+        catalog_path=str(catalog),
+        regressions_path=str(reg_path),
+        auto_export_regressions=False,
+        real_bugs_only=True,
+    )
+    assert res["audited_runs"] == 2
+    assert res["tickets_created"] == 1
+    saved = load_error_tickets(str(tickets_path))
+    assert len(saved) == 1
+    assert saved[0].run_id == "run_real_1"

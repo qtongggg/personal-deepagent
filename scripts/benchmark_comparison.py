@@ -660,7 +660,7 @@ def run_benchmark_suite(
     json_output_path: Optional[str] = None,
     md_output_path: Optional[str] = None,
 ) -> List[ScenarioComparison]:
-    """Execute standard 2-scenario benchmark suite comparing Naive RAG vs DeepAgent."""
+    """Execute 5-scenario benchmark suite comparing Naive RAG vs DeepAgent."""
     scenarios = [
         (
             "Scenario 1: Direct Factual Query",
@@ -669,6 +669,18 @@ def run_benchmark_suite(
         (
             "Scenario 2: Multi-Hop Cross-Paper Comparison",
             "Compare how ReAct and Reflexion handle agent reasoning and feedback loops, including their primary benchmark results.",
+        ),
+        (
+            "Scenario 3: Exact Count & Listing (DuckDB SQL)",
+            "How many papers are in the catalog, and list their exact titles and publication years.",
+        ),
+        (
+            "Scenario 4: Unanswerable / Abstention Check",
+            "What exact GPU model and total training hours were used to train Toolformer?",
+        ),
+        (
+            "Scenario 5: 3-Paper Synthesis",
+            "Summarize how ReAct, Reflexion, and Toolformer differ in how they use feedback or external tools.",
         ),
     ]
 

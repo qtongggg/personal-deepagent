@@ -344,3 +344,42 @@ def test_self_healing_skips_high_score_minor_extrapolation_but_catches_contradic
     assert out_healed.self_healing_applied is True
     assert model_heal.invoke.call_count == 1
     assert out_healed.faithfulness_score == 1.0
+
+
+def test_bug_miner_ignores_italic_reference_notes_and_minor_polish_self_heal():
+    """Italic grounding notes in References and >=0.85 minor polish must not trigger false tickets."""
+    from src.utils.bug_miner import check_citation_integrity, classify_trace_failure
+    from src.utils.schemas import StageEvent, StageTiming, TaskTraceLog
+
+    tr_minor = TaskTraceLog(
+        run_id="run_minor_1",
+        timestamp="2026-12-20T00:00:00Z",
+        query="What are Toolformer limitations?",
+        faithfulness_score=0.882,
+        self_healing_applied=True,
+        flagged_claims=[{"statement": "Filler note", "category": "unsupported_hallucination"}],
+        stage_timings=[
+            StageTiming(
+                stage="self_healing_and_eval",
+                elapsed_ms=2000.0,
+                events=[StageEvent(fn="evaluate_faithfulness_jev (Draft 1)", detail="score=0.882 (15/17 claims)")],
+            )
+        ],
+        final_answer=(
+            "Toolformer cannot chain tools.\n\n## References\n"
+            "- ARXIV_TOOLFORMER\n"
+            "*(Grounding note: All figures above are drawn from retrieved chunks.)*\n"
+        ),
+        observed_chunks=[{"chunk_id": "c1", "document_name": "ARXIV_TOOLFORMER", "chunk_content": "..."}],
+    )
+    assert classify_trace_failure(tr_minor, include_self_healed=True) is None
+    assert check_citation_integrity(tr_minor, ["ARXIV_TOOLFORMER"]) == []
+
+    tr_contra = tr_minor.model_copy(
+        update={
+            "flagged_claims": [{"statement": "Wrong claim", "category": "direct_contradiction"}],
+            "final_answer": "Toolformer.\n\n## References\n- Fake Paper 2025\n",
+        }
+    )
+    assert classify_trace_failure(tr_contra, include_self_healed=True) is not None
+    assert check_citation_integrity(tr_contra, ["ARXIV_TOOLFORMER"]) != []

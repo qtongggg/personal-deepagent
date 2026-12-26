@@ -466,6 +466,135 @@ def get_chunks_by_ids(chunk_ids: List[str], query: str = "") -> List[Dict[str, A
     return apply_chunk_overlays(ordered, query, collection=collection)
 
 
+def evaluate_evidence_gate(
+    query: str,
+    chunks: List[Dict[str, Any]],
+    sufficiency_threshold: float = 0.60,
+    conflict_threshold: float = 0.50,
+    prefer_engine: Optional[str] = None,
+    api_key: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Run a single System-1 pre-synthesis check across retrieved chunks together.
+
+    Evaluates:
+      - sufficiency (noul): Do the kept chunks together contain enough evidence to answer the query?
+      - conflict (noul): Across 2+ distinct documents, do any passages directly disagree?
+
+    Degrades gracefully (no crash, no false warning) when no decision engine is available.
+    """
+    if not chunks:
+        return {
+            "engine": "none",
+            "sufficiency_prob": 0.0,
+            "sufficient": False,
+            "conflict_prob": 0.0,
+            "has_conflict": False,
+            "warning": "No evidence retrieved; state that the requested information is not in the retrieved sources.",
+        }
+
+    distinct_docs = {str(c.get("document_name", "Unknown")) for c in chunks}
+    check_conflict = len(distinct_docs) >= 2
+
+    state_parts = [f"USER QUERY: {query.strip()}\n\nRETRIEVED PASSAGES:"]
+    for idx, c in enumerate(chunks[:6]):
+        doc_name = c.get("document_name", "Unknown")
+        cid = c.get("chunk_id", f"doc_{idx}")
+        snippet = str(c.get("chunk_content", ""))[:700].strip()
+        state_parts.append(f"[{doc_name} | {cid}]:\n{snippet}")
+    state_text = "\n\n---\n\n".join(state_parts)[:16000]
+
+    questions: Dict[str, Any] = {
+        "sufficiency": {
+            "type": "noul",
+            "instructions": (
+                f"Together, do the retrieved passages contain enough factual information "
+                f"to answer '{query[:200]}' without guessing?"
+            ),
+        }
+    }
+    if check_conflict:
+        questions["conflict"] = {
+            "type": "noul",
+            "instructions": (
+                f"Do any two retrieved passages from different sources directly contradict "
+                f"or disagree with each other on facts relevant to '{query[:200]}'?"
+            ),
+        }
+
+    from src.utils.decision_engine import execute_decision
+
+    try:
+        default_engine = os.environ.get("DECISION_ENGINE") or "auto"
+        res = execute_decision(
+            state=state_text,
+            questions=questions,
+            prefer_engine=prefer_engine or os.environ.get("EVIDENCE_GATE_ENGINE", default_engine),
+            api_key=api_key,
+        )
+        engine = str(res.get("engine", "none"))
+        answers = res.get("answers") or {}
+        if engine == "none" or not answers:
+            return {
+                "engine": "none",
+                "sufficiency_prob": 1.0,
+                "sufficient": True,
+                "conflict_prob": 0.0,
+                "has_conflict": False,
+                "warning": None,
+            }
+
+        def _extract_prob(ans: Dict[str, Any], default: float) -> float:
+            if not isinstance(ans, dict):
+                return default
+            if "noul" in ans:
+                return max(0.0, min(1.0, float(ans["noul"])))
+            probs = ans.get("probabilities") or ans.get("distribution") or {}
+            if isinstance(probs, dict):
+                for key in ("yes", "true", "Yes", "True"):
+                    if key in probs:
+                        return max(0.0, min(1.0, float(probs[key])))
+            return default
+
+        sufficiency_prob = round(_extract_prob(answers.get("sufficiency", {}), 1.0), 3)
+        sufficient = sufficiency_prob >= sufficiency_threshold
+
+        conflict_prob = (
+            round(_extract_prob(answers.get("conflict", {}), 0.0), 3)
+            if check_conflict
+            else 0.0
+        )
+        has_conflict = check_conflict and (conflict_prob >= conflict_threshold)
+
+        warnings: List[str] = []
+        if not sufficient:
+            warnings.append(
+                f"Evidence sufficiency is low (P={sufficiency_prob:.2f}); explicitly state any missing details instead of guessing."
+            )
+        if has_conflict:
+            warnings.append(
+                f"Cross-source conflict detected (P={conflict_prob:.2f}); present both viewpoints and cite each source."
+            )
+
+        return {
+            "engine": engine,
+            "sufficiency_prob": sufficiency_prob,
+            "sufficient": sufficient,
+            "conflict_prob": conflict_prob,
+            "has_conflict": has_conflict,
+            "warning": " ".join(warnings) if warnings else None,
+        }
+    except Exception as e:
+        logger.warning(f"Evidence gate evaluation failed, continuing without gate: {e}")
+        return {
+            "engine": "none",
+            "sufficiency_prob": 1.0,
+            "sufficient": True,
+            "conflict_prob": 0.0,
+            "has_conflict": False,
+            "warning": None,
+        }
+
+
 @tool("knowledge_retriever")
 def retriever_tool(
     query: str,
@@ -487,6 +616,11 @@ def retriever_tool(
         chunks = retrieve_knowledge_chunks(query=query, top_k=top_k, document_filter=document_filter)
         if not chunks:
             return f"No relevant passages found for query '{query}'."
+        if os.environ.get("ENABLE_EVIDENCE_GATE") == "1":
+            gate = evaluate_evidence_gate(query=query, chunks=chunks)
+            if gate.get("engine") != "none":
+                chunks = [dict(c) for c in chunks]
+                chunks[0]["evidence_gate"] = gate
         return json.dumps(chunks, indent=2)
     except Exception as e:
         return f"Error retrieving knowledge chunks: {e}"

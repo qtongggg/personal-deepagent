@@ -286,8 +286,16 @@ def _append_ticket(ticket: ErrorTicket, tickets_path: str) -> None:
 
 def _infer_category_from_findings(findings: List[str]) -> str:
     joined = " ".join(findings).lower()
+    if any(k in joined for k in ("faithfulness_below_threshold", "self_healing_triggered", "contradiction", "hallucination")):
+        return "hallucination"
     if "retrieval_insufficient" in joined:
         return "retrieval_miss"
+    if "citation" in joined:
+        return "citation"
+    if any(k in joined for k in ("layout_", "sanitizer")):
+        return "formatting"
+    if "high_latency" in joined:
+        return "latency"
     return "hallucination"
 
 
@@ -362,6 +370,15 @@ def _compact_mock_chunks(observed_chunks: Iterable[Any]) -> Optional[List[Dict[s
     return compact or None
 
 
+def _is_warning_only_finding(reason: str) -> bool:
+    low = reason.strip().lower()
+    return (
+        low == "self_healing_triggered"
+        or low.startswith("high_latency=")
+        or low.startswith("layout_")
+    )
+
+
 def audit_pending_traces(
     log_path: Optional[str] = None,
     tickets_path: str = "logs/error_tickets.jsonl",
@@ -374,6 +391,7 @@ def audit_pending_traces(
     decision_eval: bool = False,
     include_probes: bool = False,
     auto_export_regressions: bool = True,
+    real_bugs_only: bool = False,
 ) -> Dict[str, Any]:
     """Audit unaudited TaskTraceLog entries, create deduplicated ErrorTickets and <=45-line Spec Cards."""
     target_log = get_trace_log_path(log_path)
@@ -400,6 +418,7 @@ def audit_pending_traces(
     audited_runs = 0
     corrupt_lines_skipped = 0
     deduped_skipped = 0
+    warnings_only_skipped = 0
     created_tickets: List[ErrorTicket] = []
     spec_cards: List[str] = []
     flagged_for_export: List[FlaggedTrace] = []
@@ -424,7 +443,7 @@ def audit_pending_traces(
                 audited_runs += 1
                 audited_run_ids.add(trace.run_id)
 
-                flagged = classify_trace_failure(trace, include_self_healed=True)
+                flagged = classify_trace_failure(trace, include_self_healed=not real_bugs_only)
                 pillar_findings = check_qa_pillars(
                     trace,
                     rubric_rules,
@@ -437,6 +456,10 @@ def audit_pending_traces(
 
                 category = flagged.failure_category if flagged is not None else _infer_category_from_findings(pillar_findings)
                 reasons = list(dict.fromkeys((flagged.reasons if flagged else []) + pillar_findings))
+
+                if real_bugs_only and reasons and all(_is_warning_only_finding(r) for r in reasons):
+                    warnings_only_skipped += 1
+                    continue
 
                 observed_ids = list(trace.retrieved_chunk_ids) or [
                     str(c.get("chunk_id"))
@@ -462,6 +485,16 @@ def audit_pending_traces(
                     continue
 
                 ticket_id = f"err_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+                qa_payload: Dict[str, Any] = {
+                    "reason": "; ".join(reasons),
+                    "reasons": reasons,
+                    "faithfulness_score": trace.faithfulness_score,
+                    "self_healing_applied": trace.self_healing_applied,
+                    "status": trace.status,
+                }
+                trace_flagged = list(getattr(trace, "flagged_claims", None) or [])
+                if trace_flagged:
+                    qa_payload["flagged_claims"] = trace_flagged[:6]
                 ticket = ErrorTicket(
                     ticket_id=ticket_id,
                     run_id=trace.run_id,
@@ -470,13 +503,7 @@ def audit_pending_traces(
                     query=trace.query,
                     observed_chunk_ids=observed_ids,
                     tool_calls=[tc.model_dump() for tc in trace.tool_calls],
-                    qa_findings={
-                        "reason": "; ".join(reasons),
-                        "reasons": reasons,
-                        "faithfulness_score": trace.faithfulness_score,
-                        "self_healing_applied": trace.self_healing_applied,
-                        "status": trace.status,
-                    },
+                    qa_findings=qa_payload,
                     created_at=datetime.now(timezone.utc).isoformat(),
                 )
 
@@ -507,6 +534,7 @@ def audit_pending_traces(
         "audited_runs": audited_runs,
         "tickets_created": len(created_tickets),
         "deduped_skipped": deduped_skipped,
+        "warnings_only_skipped": warnings_only_skipped,
         "corrupt_lines_skipped": corrupt_lines_skipped,
         "new_regressions_added": new_regressions_added,
         "ticket_ids": [t.ticket_id for t in created_tickets],
@@ -864,6 +892,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--catalog-path", default="data/catalog.csv")
     p_audit.add_argument("--regressions-path", default="tests/regressions/auto_cases.json")
     p_audit.add_argument("--auto-export-regressions", action=argparse.BooleanOptionalAction, default=True)
+    p_audit.add_argument(
+        "--real-bugs-only",
+        action="store_true",
+        help="Skip warning-only findings (self_healing_triggered, high_latency, layout_*) and ticket real failures only",
+    )
 
     p_verify = sub.add_parser("verify", help="Verify an ErrorTicket")
     p_verify.add_argument("--ticket", required=True, help="Ticket ID to verify")
@@ -902,6 +935,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             decision_eval=args.decision_eval,
             include_probes=args.include_probes,
             auto_export_regressions=args.auto_export_regressions,
+            real_bugs_only=args.real_bugs_only,
         )
         print(json.dumps(summary, indent=2, default=str))
         return 0

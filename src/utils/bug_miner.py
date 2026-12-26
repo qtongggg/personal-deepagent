@@ -63,7 +63,27 @@ def classify_trace_failure(
     if trace.faithfulness_score is not None and trace.faithfulness_score < 0.80:
         reasons.append(f"faithfulness={trace.faithfulness_score:.2f}<0.80")
     if include_self_healed and trace.self_healing_applied:
-        reasons.append("self_healing_triggered")
+        draft1_score: Optional[float] = None
+        for st in getattr(trace, "stage_timings", None) or []:
+            for ev in getattr(st, "events", None) or []:
+                if "Draft 1" in str(getattr(ev, "fn", "") or ""):
+                    m_d1 = re.search(r"score=([0-9.]+)", str(getattr(ev, "detail", "") or ""))
+                    if m_d1:
+                        try:
+                            draft1_score = float(m_d1.group(1))
+                        except ValueError:
+                            pass
+        f_claims = list(getattr(trace, "flagged_claims", None) or [])
+        has_contra = any(isinstance(fc, dict) and fc.get("category") == "direct_contradiction" for fc in f_claims)
+        minor_polish_only = (
+            draft1_score is not None
+            and draft1_score >= 0.85
+            and (trace.faithfulness_score is None or trace.faithfulness_score >= 0.85)
+            and not has_contra
+            and len(f_claims) <= 2
+        )
+        if not minor_polish_only:
+            reasons.append("self_healing_triggered")
     if not trace.citation_verified:
         reasons.append("citation_unverified")
     if trace.loop_detected:
@@ -379,8 +399,15 @@ def check_sanitizer_and_layout(final_answer: Optional[str]) -> List[str]:
         final_answer,
     )
     unquoted = "\n".join(ln for ln in unquoted.splitlines() if not ln.lstrip().startswith(">"))
-    if "Let me " in unquoted or "I now have " in unquoted:
-        findings.append("sanitizer_leaked_monologue: internal reasoning phrase leaked into final_answer")
+    m_mono = re.search(
+        r"(?:Let me |I now have |I have sufficient |I will now |I'll now |Now let me )[^\n]{0,80}",
+        unquoted,
+    )
+    if m_mono:
+        excerpt = m_mono.group(0).strip()
+        findings.append(
+            f"sanitizer_leaked_monologue: internal reasoning phrase leaked into final_answer ({excerpt!r})"
+        )
 
     in_code_fence = False
     in_table = False
@@ -458,6 +485,8 @@ def check_citation_integrity(trace: TaskTraceLog, catalog_titles: Iterable[str])
             continue
         if stripped.startswith("#"):
             break
+        if re.match(r"^(?:\*?\((?:grounding|note|source)|note:|grounding note:|source note:)", stripped, re.IGNORECASE):
+            continue
         if stripped.startswith("|") and stripped.endswith("|"):
             if re.fullmatch(r"[\|\s:\-]+", stripped):
                 continue

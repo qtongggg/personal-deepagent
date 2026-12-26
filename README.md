@@ -126,16 +126,25 @@ To validate Personal DeepAgent against traditional RAG architectures, we tested 
   - **Decision Latency**: Sub-40ms local inference via Laya (vs. 6.5s LLM autoregressive decoding).
   - **Cost**: **$0.00 Local Inference** (100% offline, zero API fees).
 
-### 📊 Benchmark Summary
+### 📊 Benchmark Summary (Live 5-Scenario Run · Gemini Decision 2)
 
-| Evaluation Benchmark | Single-Pass Naive RAG | **Personal DeepAgent** | Impact / Verification |
-| :--- | :---: | :---: | :--- |
-| **HotpotQA Fact Recall** | 60.0% | **100.0%** | **+40.0% Recall Lift** 🚀 |
-| **HotpotQA Exact Match (EM)** | 60.0% | **100.0%** (5 / 5) | **+40.0% Accuracy Lift** ✅ |
-| **Multi-Hop Cross-Paper Matrix** | FAILED (Missed Reflexion) | **SUCCESS (11 Dimensions)** | Complete Cross-Paper Matrix |
-| **Inventory Counts (SQL vs Vector)** | Hallucinated / Approximate | **100% Exact (DuckDB)** | Deterministic Exact Inventory |
-| **Closed-Loop Self-Healing** | ❌ None (Hallucinations Leak) | **✅ Real-Time Interception** | Automated Self-Correction Loop |
-| **Automated Test Suite** | — | **158 Passed, 1 Skipped** | Full Unit, Overlay, QA, PR-Gate & API Coverage |
+> Latest reproducible run saved in [`data/benchmark_results.json`](data/benchmark_results.json) & [`data/benchmark_results.md`](data/benchmark_results.md) (powered by **Gemini Decision 2** with `safe_refusal_or_meta`, pre-synthesis evidence gate, and Early-Stop Abstention Guard).
+
+| Scenario | **Standard Naive RAG** *(1-shot vector)* | **Personal DeepAgent** *(Multi-Hop + SQL + Gemini Decision 2)* | Winner |
+| :--- | :--- | :--- | :---: |
+| **1. Direct Factual**<br>*(Toolformer Section 3 tools)* | `3.18 s` · `2,229 tok` · `5 ch` · `faith=1.000`<br>❌ **Missed:** *"documents do not include Section 3"* | `11.74 s` · `35,821 tok` · `10 ch` · **`faith=1.000`**<br>✅ **Complete grounded answer** (`2,540 chars`) | **DeepAgent** |
+| **2. 2-Paper Compare**<br>*(ReAct vs. Reflexion)* | `3.19 s` · `4,015 tok` · `5 ch` · `faith=0.944`<br>❌ **Partial:** *"can only partially answer"* (missed Reflexion) | `27.56 s` · `87,238 tok` · `24 ch` · **`faith=0.864`**<br>✅ **Both papers compared** (`5,310 chars`) | **DeepAgent** |
+| **3. Exact Count & List**<br>*(Catalog inventory)* | `2.45 s` · `5,326 tok` · `5 ch` · `faith=0.750`<br>❌ **Wrong:** answered **`256,227 papers`** *(wrong chunk)* | **`4.65 s`** · `15,964 tok` · `0 ch` *(DuckDB SQL)*<br>✅ **Exact:** **`29 papers`** + full title/year table | **DeepAgent** |
+| **4. Unanswerable / Abstention**<br>*(Toolformer GPU & hours)* | **`1.06 s`** · **`2,123 tok`** · `5 ch` · `faith=1.000`<br>✅ Clean abstention | **`7.99 s`** · `35,513 tok` · `15 ch` · **`faith=1.000`**<br>✅ Clean abstention *(Early-Stop Guard: `-65%` time, `-72%` tokens)* | **Tie** *(Naive faster)* |
+| **5. 3-Paper Synthesis**<br>*(ReAct + Reflexion + Toolformer)* | `2.80 s` · `2,765 tok` · `5 ch` · `faith=1.000`<br>❌ **Incomplete:** missed ReAct (`2,051 chars`) | `36.31 s` · `94,339 tok` · `18 ch` · **`faith=0.824`**<br>✅ **All 3 papers synthesized** (`9,272 chars`) | **DeepAgent** |
+
+| System Capability | Single-Pass Naive RAG | **Personal DeepAgent** |
+| :--- | :---: | :---: |
+| **Multi-Paper Task Completion** | Partial / Missed papers (1–4) | **5 / 5 Complete** ✅ |
+| **Inventory Counts (SQL vs Vector)** | Wrong (`256,227` hallucinated from chunk) | **100% Exact (`29`, DuckDB SQL)** |
+| **Closed-Loop Self-Healing** | ❌ None | **✅ Live Loop-1 + Gemini Decision 2** |
+| **Early-Stop Abstention Guard** | — | **`22.68 s → 7.99 s` (`-65%`), `129K → 35.5K tok` (`-72%`)** |
+| **HotpotQA Multi-Hop Recall / EM** | 60.0% / 60.0% | **100.0% / 100.0%** (5 / 5) |
 
 ---
 

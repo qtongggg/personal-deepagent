@@ -241,6 +241,11 @@ def write_spec_card(
     ]
 
     qa_findings = ticket.qa_findings or {}
+    flagged_claims = list(
+        qa_findings.get("flagged_claims")
+        or _trace_field(raw_trace, "flagged_claims", None)
+        or []
+    )
     if qa_findings:
         reason = qa_findings.get("reason") or qa_findings.get("summary") or ""
         if reason:
@@ -248,12 +253,24 @@ def write_spec_card(
         extra_qa = [
             f"{k}={_one_line(v, 100)}"
             for k, v in qa_findings.items()
-            if k not in ("reason", "summary") and v not in (None, "", [], {})
+            if k not in ("reason", "summary", "flagged_claims") and v not in (None, "", [], {})
         ]
         if extra_qa:
             lines.append(f"- **QA Metrics:** {'; '.join(extra_qa[:4])}")
     else:
         lines.append("- **QA Reason:** Flagged for triage")
+
+    if flagged_claims:
+        lines.append(f"## Flagged Claims & Clues ({len(flagged_claims)})")
+        for fc in flagged_claims[:4]:
+            if isinstance(fc, dict):
+                cat = fc.get("category") or "flagged"
+                stmt = _one_line(fc.get("statement") or "", 140)
+                why = _one_line(fc.get("reason") or "", 60)
+                suffix = f" ({why})" if why else ""
+                lines.append(f"- [{cat}] {stmt}{suffix}")
+            else:
+                lines.append(f"- {_one_line(fc, 160)}")
 
     lines.append(f"## Tool Summary ({len(tool_calls)} call(s))")
     if tool_calls:
@@ -276,7 +293,8 @@ def write_spec_card(
     lines.append(f"## Evidence ({len(chunk_ids)} chunk ID(s))")
     if chunk_ids:
         lines.append(f"- **Chunk IDs:** {', '.join(chunk_ids[:10])}")
-    for chunk in list(observed_chunks)[:5]:
+    chunk_preview_limit = 4 if flagged_claims else 5
+    for chunk in list(observed_chunks)[:chunk_preview_limit]:
         if not isinstance(chunk, dict):
             continue
         cid = chunk.get("chunk_id", "unknown")
