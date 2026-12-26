@@ -32,6 +32,9 @@ def sanitize_table_pipes(markdown_text: str) -> str:
 
     for line in lines:
         stripped = line.strip()
+        if in_table and stripped.startswith("|") and not stripped.endswith("|") and len(stripped) > 1:
+            stripped = f"{stripped} |"
+            line = stripped
         if stripped.startswith("|") and stripped.endswith("|") and len(stripped) > 1:
             tokens = [t.strip() for t in stripped[1:-1].split("|")]
             
