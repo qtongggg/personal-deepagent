@@ -48,6 +48,7 @@ def _get_collection(collection_name: str = "document_knowledge"):
             return _COLLECTION
     except Exception:
         _COLLECTION = None
+    _BM25_CACHE.clear()
     _COLLECTION = _CLIENT.get_or_create_collection(collection_name)
     return _COLLECTION
 
@@ -257,52 +258,72 @@ def _stage1_hybrid_candidates(
     bm25_id_ranks: Dict[str, int] = {}
 
     try:
-        if where_filter:
-            all_chunks_data = collection.get(where=where_filter)
-            if not all_chunks_data or not all_chunks_data.get("ids"):
-                all_chunks_data = collection.get()
+        col_name = getattr(collection, "name", "default")
+        try:
+            col_count = int(collection.count())
+        except Exception:
+            col_count = -1
+        filter_key = json.dumps(where_filter, sort_keys=True) if where_filter else "__all__"
+        cache_key = (id(collection), col_name, col_count, filter_key)
+        cached = _BM25_CACHE.get(cache_key) if col_count >= 0 else None
+
+        if cached is not None:
+            bm25_model, filtered_docs, filtered_metas, filtered_ids = cached
         else:
-            all_chunks_data = collection.get()
+            if where_filter:
+                all_chunks_data = collection.get(where=where_filter)
+                if not all_chunks_data or not all_chunks_data.get("ids"):
+                    all_chunks_data = collection.get()
+            else:
+                all_chunks_data = collection.get()
 
-        if all_chunks_data and all_chunks_data.get("documents"):
-            all_docs_raw = all_chunks_data["documents"]
-            all_metas_raw = all_chunks_data["metadatas"] or [{}] * len(all_docs_raw)
-            all_ids_raw = all_chunks_data["ids"]
-
+            bm25_model = None
             filtered_docs, filtered_metas, filtered_ids = [], [], []
-            for doc, meta, cid in zip(all_docs_raw, all_metas_raw, all_ids_raw):
-                m = meta or {}
-                if m.get("quarantined") is True:
-                    continue
-                filtered_docs.append(doc)
-                filtered_metas.append(m)
-                filtered_ids.append(cid)
+            if all_chunks_data and all_chunks_data.get("documents"):
+                all_docs_raw = all_chunks_data["documents"]
+                all_metas_raw = all_chunks_data["metadatas"] or [{}] * len(all_docs_raw)
+                all_ids_raw = all_chunks_data["ids"]
 
-            bm25_model = _get_bm25_for_data({"documents": filtered_docs})
-            if bm25_model:
-                query_tokens = query.lower().split()
-                if query_tokens:
-                    bm25_scores = bm25_model.get_scores(query_tokens)
-                    ranked_indices = sorted(
-                        range(len(bm25_scores)),
-                        key=lambda i: bm25_scores[i],
-                        reverse=True,
-                    )[:candidate_k]
+                for doc, meta, cid in zip(all_docs_raw, all_metas_raw, all_ids_raw):
+                    m = meta or {}
+                    if m.get("quarantined") is True:
+                        continue
+                    filtered_docs.append(doc)
+                    filtered_metas.append(m)
+                    filtered_ids.append(cid)
 
-                    for rank, idx in enumerate(ranked_indices):
-                        cid = filtered_ids[idx]
-                        meta = filtered_metas[idx]
-                        chunk_id = meta.get("chunk_id", cid)
-                        chunk_obj = {
-                            "chunk_id": chunk_id,
-                            "document_name": meta.get("document_name", "Unknown"),
-                            "header_path": meta.get("header_path", "/"),
-                            "chunk_content": filtered_docs[idx],
-                            "distance": 0.0,
-                            "bm25_score": float(bm25_scores[idx]),
-                        }
-                        bm25_candidates.append(chunk_obj)
-                        bm25_id_ranks[chunk_id] = rank
+                bm25_model = _get_bm25_for_data({"documents": filtered_docs})
+                if col_count >= 0 and bm25_model is not None:
+                    # Drop stale entries for the same collection handle/filter with an older count
+                    stale = [k for k in _BM25_CACHE if k[0] == id(collection) and k[1] == col_name and k[3] == filter_key and k[2] != col_count]
+                    for k in stale:
+                        _BM25_CACHE.pop(k, None)
+                    _BM25_CACHE[cache_key] = (bm25_model, filtered_docs, filtered_metas, filtered_ids)
+
+        if bm25_model:
+            query_tokens = query.lower().split()
+            if query_tokens:
+                bm25_scores = bm25_model.get_scores(query_tokens)
+                ranked_indices = sorted(
+                    range(len(bm25_scores)),
+                    key=lambda i: bm25_scores[i],
+                    reverse=True,
+                )[:candidate_k]
+
+                for rank, idx in enumerate(ranked_indices):
+                    cid = filtered_ids[idx]
+                    meta = filtered_metas[idx]
+                    chunk_id = meta.get("chunk_id", cid)
+                    chunk_obj = {
+                        "chunk_id": chunk_id,
+                        "document_name": meta.get("document_name", "Unknown"),
+                        "header_path": meta.get("header_path", "/"),
+                        "chunk_content": filtered_docs[idx],
+                        "distance": 0.0,
+                        "bm25_score": float(bm25_scores[idx]),
+                    }
+                    bm25_candidates.append(chunk_obj)
+                    bm25_id_ranks[chunk_id] = rank
     except Exception as e:
         logger.warning(f"BM25 retrieval encountered exception, falling back to dense only: {e}")
 
