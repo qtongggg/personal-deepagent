@@ -28,10 +28,20 @@ def sanitize_table_pipes(markdown_text: str) -> str:
     lines = markdown_text.split("\n")
     sanitized_lines = []
     in_table = False
+    in_code_fence = False
     expected_cols = 0
 
     for line in lines:
         stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_code_fence = not in_code_fence
+            in_table = False
+            expected_cols = 0
+            sanitized_lines.append(line)
+            continue
+        if in_code_fence:
+            sanitized_lines.append(line)
+            continue
         if in_table and stripped.startswith("|") and not stripped.endswith("|") and len(stripped) > 1:
             stripped = f"{stripped} |"
             line = stripped

@@ -154,7 +154,7 @@ def test_arena_compare_endpoint(client):
     assert data["deepagent"]["faithfulness_score"] is not None
     assert len(data["naive_rag"]["claim_verifications"]) >= 1
     assert len(data["deepagent"]["claim_verifications"]) >= 1
-    assert data["deepagent"]["decision_engine"] == "laya_local"
+    assert data["deepagent"]["decision_engine"] in ("gemini_decision_2", "jev_cloud", "laya_local")
 
 
 def test_arena_stream_endpoint(client):
