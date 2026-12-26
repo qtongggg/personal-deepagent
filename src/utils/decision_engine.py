@@ -357,9 +357,10 @@ def execute_decision(
             return laya_res
         _record_engine_telemetry("laya_local", False)
 
-    # Fallback to Jev if not tried already
+    # Fallback to Jev if not tried already (never forward a non-Jev explicit key to TypeSafe Jev)
     if engine != "jev":
-        jev_res = predict_jev(state, questions, api_key=api_key)
+        jev_api_key = api_key if engine in ("auto", "jev") else None
+        jev_res = predict_jev(state, questions, api_key=jev_api_key)
         if jev_res and jev_res.get("answers"):
             _record_engine_telemetry("jev_cloud", True, jev_res.get("elapsed_ms", 0.0))
             if laya_attempted:

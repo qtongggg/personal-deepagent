@@ -92,9 +92,14 @@ def restore_verbatim_catalog_urls(
         prefix = match.group(1)
         url = match.group(2)
         suffix = match.group(3)
+        norm_url = url.rstrip("/")
 
         for key, verbatim in catalog_lookup.items():
-            if key in url or url in verbatim:
+            norm_key = str(key).rstrip("/")
+            norm_verbatim = str(verbatim).rstrip("/")
+            if norm_url == norm_key or norm_url == norm_verbatim:
+                return f"{prefix}{verbatim}{suffix}"
+            if norm_key and not norm_key.startswith("http") and norm_url.endswith(f"/{norm_key}"):
                 return f"{prefix}{verbatim}{suffix}"
         return match.group(0)
 
