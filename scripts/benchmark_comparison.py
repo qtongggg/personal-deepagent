@@ -24,6 +24,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from src.agent import _record_run_trace, create_deep_research_agent, reset_todos
+from src.skills.retriever_skill import reset_retrieval_budget
 from src.utils.chroma import get_chroma_client
 from src.utils.models import get_default_model
 from src.utils.query_tracker import (
@@ -387,6 +388,7 @@ def run_deepagent_benchmark(
         with tracker.stage("agent_setup"):
             t_r = time.perf_counter()
             reset_todos()
+            reset_retrieval_budget()
             setup_events.append(
                 StageEvent(fn="reset_todos", detail="cleared per-run todo checklist", elapsed_ms=round((time.perf_counter() - t_r) * 1000.0, 2))
             )

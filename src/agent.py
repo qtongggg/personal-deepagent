@@ -16,7 +16,7 @@ from src.skills.registry import get_skill_registry
 from src.skills.catalog_skill import catalog_tool
 from src.skills.ingestion.pipeline import ingest_document_tool
 from src.skills.memory_skill import add_memory_tool, search_memory_tool
-from src.skills.retriever_skill import retriever_tool
+from src.skills.retriever_skill import reset_retrieval_budget, retriever_tool
 from src.skills.code_dissector_skill import code_dissector
 from src.utils.query_tracker import (
     QueryTracker,
@@ -363,6 +363,7 @@ def run_agent_turn(
     with tracker.stage("agent_setup", detail=f"mode={mode}"):
         t0 = time.perf_counter()
         reset_todos()
+        reset_retrieval_budget()
         setup_events.append(
             StageEvent(
                 fn="reset_todos",
