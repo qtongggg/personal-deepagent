@@ -1,4 +1,4 @@
-# Personal DeepAgent: Autonomous Multi-Hop Research Agent
+# Personal DeepAgent — Multi-Agent Self-Healing RAG System
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangChain deepagents](https://img.shields.io/badge/LangChain-deepagents-green.svg)](https://github.com/langchain-ai/deepagents)
