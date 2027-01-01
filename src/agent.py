@@ -114,6 +114,9 @@ def todo_write(todos: Any) -> str:
         items = [item.strip() for item in str(todos).split("\n") if item.strip()]
     current = _get_or_create_todos()
     current[:] = items
+    joined = " ".join(items).lower()
+    if items and any(marker in joined for marker in ("done", "completed", "complete", "✓", "[x]")):
+        return f"Updated todo list with {len(current)} items. All checks noted — synthesize your final answer now without calling todo_write again."
     return f"Updated todo list with {len(current)} items."
 
 

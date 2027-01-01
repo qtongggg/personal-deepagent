@@ -47,6 +47,7 @@ When comparing two or more research papers (e.g., *"Compare ReAct and Reflexion"
 2. **Parallel Hop 2 (Concurrent Surgical Dives)**:
    - Concurrently emit `knowledge_retriever` calls for substantive mechanism, ablation, and benchmark chunks for EACH paper simultaneously.
    - **Sufficiency Gate**: Ensure at least 3–4 substantive chunks per paper (target 8 chunks total across both papers) before concluding retrieval.
+   - ⚡ **TOKEN GUARD**: Complete retrieval in **at most 2 parallel hops** (do not split a 2-paper comparison into 3+ serial rounds), and **never** emit a final `todo_write` call just to mark items `"done"` — synthesize your final answer directly to avoid re-sending the entire chunk context.
 3. **Workspace Drafting (Optional)**:
    - ⚡ **LATENCY GUARD**: For standard 2-paper comparisons, synthesize directly from your retrieved chunks **without** calling `write_file` or `add_memory`. Only offload notes to `/workspace/comparison_notes.md` when synthesizing `> 16` chunks across `3+` papers.
 4. **Phase 3: Final Synthesis & Single Comparative Matrix**:

@@ -33,6 +33,13 @@ def _resolve_document_name(document_filter: str) -> Optional[str]:
         rows = query_catalog_sql(f"SELECT document_name FROM catalog WHERE lower(title) LIKE lower('%{escaped}%') OR lower(document_name) LIKE lower('%{escaped}%')")
         if rows:
             return rows[0]["document_name"]
+        # Fallback: strip trailing year suffix (e.g. 'ARXIV_TOOLFORMER_2023' -> 'ARXIV_TOOLFORMER')
+        stripped = re.sub(r"[_\-\s]+(?:19|20)\d{2}$", "", document_filter.strip())
+        if stripped and stripped != document_filter.strip():
+            esc_s = stripped.replace("'", "''")
+            rows = query_catalog_sql(f"SELECT document_name FROM catalog WHERE lower(document_name) = lower('{esc_s}') OR lower(document_name) LIKE lower('%{esc_s}%')")
+            if rows:
+                return rows[0]["document_name"]
     except Exception:
         pass
     return None
