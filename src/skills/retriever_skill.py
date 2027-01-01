@@ -1,3 +1,4 @@
+import contextvars
 import os
 import re
 from collections import defaultdict
@@ -16,6 +17,33 @@ _CLIENT = None
 _COLLECTION = None
 _RANKER = None
 _BM25_CACHE = {}
+_RETRIEVAL_CALL_COUNT: contextvars.ContextVar[Optional[List[int]]] = contextvars.ContextVar(
+    "retrieval_call_count", default=None
+)
+
+
+def reset_retrieval_budget() -> None:
+    """Reset the per-turn context-local knowledge_retriever call counter."""
+    _RETRIEVAL_CALL_COUNT.set([0])
+
+
+def _consume_retrieval_slot() -> tuple[bool, int, int]:
+    """Increment the per-turn call counter and check against MAX_RETRIEVAL_CALLS (default 5)."""
+    raw_cap = os.environ.get("MAX_RETRIEVAL_CALLS", "5").strip()
+    try:
+        cap = int(raw_cap)
+    except ValueError:
+        cap = 5
+    if cap <= 0:
+        return True, 0, cap
+    counter = _RETRIEVAL_CALL_COUNT.get()
+    if counter is None:
+        counter = [0]
+        _RETRIEVAL_CALL_COUNT.set(counter)
+    if counter[0] >= cap:
+        return False, counter[0], cap
+    counter[0] += 1
+    return True, counter[0], cap
 
 
 def _resolve_document_name(document_filter: str) -> Optional[str]:
@@ -645,6 +673,12 @@ def retriever_tool(
     Defaults to returning top 4 high-precision chunks (4 chunks per paper = 8 total for a 2-paper comparison).
     """
     try:
+        allowed, used, cap = _consume_retrieval_slot()
+        if not allowed:
+            return (
+                f"Retrieval budget reached ({used}/{cap} calls this turn). "
+                "Stop calling knowledge_retriever and synthesize your final answer now using the passages already retrieved."
+            )
         chunks = retrieve_knowledge_chunks(query=query, top_k=top_k, document_filter=document_filter)
         if not chunks:
             return f"No relevant passages found for query '{query}'."
