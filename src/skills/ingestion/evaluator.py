@@ -14,24 +14,72 @@ from src.skills.ingestion.schemas import EvaluationProbe, EvaluationResult, Inge
 logger = logging.getLogger(__name__)
 
 
+def _resolve_integrity_decision_config(api_key: Optional[str] = None) -> tuple[str, Optional[str]]:
+    """Resolve the System-1 decision engine and API key for ingestion integrity checks.
+
+    Supports Gemini Decision 2 (GOOGLE_API_KEY / GEMINI_API_KEY), Jev Cloud (JEV_API_KEY),
+    and local Laya when explicitly requested.
+    """
+    prefer_engine = (
+        os.environ.get("INGEST_DECISION_ENGINE")
+        or os.environ.get("DECISION_ENGINE")
+        or "auto"
+    ).strip().lower()
+
+    jev_key = (api_key or os.environ.get("JEV_API_KEY", "")).strip()
+    google_key = (
+        os.environ.get("GOOGLE_API_KEY", "").strip()
+        or os.environ.get("GEMINI_API_KEY", "").strip()
+    )
+    if not jev_key or not google_key:
+        try:
+            settings = get_settings()
+            if not jev_key:
+                jev_key = (getattr(settings, "JEV_API_KEY", None) or "").strip()
+            if not google_key:
+                google_key = (getattr(settings, "GOOGLE_API_KEY", None) or "").strip()
+        except Exception:
+            pass
+
+    if prefer_engine in ("gemini", "gemini-decision-2", "gemini_decision_2"):
+        resolved_key = (api_key or google_key).strip()
+        if resolved_key:
+            return "gemini", resolved_key
+        if jev_key:
+            return "jev", jev_key
+        return prefer_engine, None
+
+    if prefer_engine == "laya":
+        return "laya", api_key or None
+
+    if jev_key:
+        return prefer_engine, jev_key
+    if google_key:
+        return "gemini", google_key
+    return prefer_engine, None
+
+
+def _has_integrity_decision_engine(api_key: Optional[str] = None) -> bool:
+    """Return True if any System-1 decision engine is configured for chunk integrity checks."""
+    engine, key = _resolve_integrity_decision_config(api_key=api_key)
+    if engine == "laya" and os.environ.get("DISABLE_LOCAL_LAYA") != "1":
+        return True
+    return bool(key)
+
+
 def evaluate_chunk_integrity_jev(
     chunks: List[IngestionChunk],
     api_key: Optional[str] = None,
     threshold: float = 0.50,
 ) -> Dict[str, Dict[str, Any]]:
-    """Evaluate candidate chunk boundary integrity and self-containedness using Jev (TypeSafe AI).
-    
-    Sub-500ms parallel evaluation of all chunks concurrently via 'noul' boolean primitives.
-    Zero output token fees ($0.042 / 1M input tokens).
+    """Evaluate candidate chunk boundary integrity and self-containedness via System-1 Decision Engine.
+
+    Supports Gemini Decision 2 (GOOGLE_API_KEY), Jev Cloud (JEV_API_KEY), and local Laya.
+    Zero output token fees via parallel 'noul' boolean primitives.
     """
-    key = api_key or os.environ.get("JEV_API_KEY", "").strip()
-    if not key:
-        try:
-            key = (get_settings().JEV_API_KEY or "").strip()
-        except Exception:
-            pass
-    if not key:
-        raise ValueError("JEV_API_KEY not configured.")
+    prefer_engine, key = _resolve_integrity_decision_config(api_key=api_key)
+    if prefer_engine != "laya" and not key:
+        raise ValueError("No decision engine API key configured (GOOGLE_API_KEY or JEV_API_KEY).")
 
     if not chunks:
         return {}
@@ -40,7 +88,8 @@ def evaluate_chunk_integrity_jev(
     questions = {}
     for c in chunks:
         cid = c.chunk_id
-        snip = c.chunk_content[:800].strip()
+        raw = c.chunk_content.strip()
+        snip = raw if len(raw) <= 800 else f"{raw[:400].rstrip()}\n[...]\n{raw[-350:].lstrip()}"
         state_blocks.append(f"[{cid}]\n{snip}")
         questions[f"{cid}_complete"] = {
             "type": "noul",
@@ -57,7 +106,7 @@ def evaluate_chunk_integrity_jev(
     dec_res = execute_decision(
         state=state_text,
         questions=questions,
-        prefer_engine=os.environ.get("INGEST_DECISION_ENGINE", "auto"),
+        prefer_engine=prefer_engine,
         api_key=key
     )
     answers = dec_res.get("answers", {})
@@ -288,8 +337,8 @@ def evaluate_chunks(
                 if (chunk_hits / len(probes)) < threshold:
                     failing_sections_set.add(chunk.header_path)
 
-        # 6. Jev Chunk Integrity & Boundary Verification (Fast sub-500ms parallel check)
-        if use_jev and (os.environ.get("JEV_API_KEY") or getattr(get_settings(), "JEV_API_KEY", None)):
+        # 6. System-1 Chunk Integrity & Boundary Verification (Gemini Decision 2 / Jev / Laya)
+        if use_jev and _has_integrity_decision_engine():
             try:
                 jev_verdicts = evaluate_chunk_integrity_jev(chunks)
                 for cid, v in jev_verdicts.items():
@@ -298,11 +347,11 @@ def evaluate_chunks(
                         diagnostics.append({
                             "chunk_id": cid,
                             "header_path": v["header_path"],
-                            "issue": "Jev flagged fragmented chunk or boundary cutoff",
+                            "issue": "System-1 flagged fragmented chunk or boundary cutoff",
                             "jev_score": v["score"],
                         })
             except Exception as e:
-                logger.debug(f"Jev chunk integrity check skipped ({e})")
+                logger.debug(f"Chunk integrity check skipped ({e})")
 
         recall_score = round(successful / total_probes, 4) if total_probes > 0 else 0.0
         passed = recall_score >= threshold
