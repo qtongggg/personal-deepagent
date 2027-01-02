@@ -590,6 +590,9 @@
         <!-- Collapsible Parallel Claim Audit Drawer -->
         <div id="deepagent-claim-audit-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
 
+        <!-- Collapsible Runtime Skills & Guardrails Drawer -->
+        <div id="deepagent-skills-container" class="border-b border-zinc-800/80 bg-[#09090b] px-3.5 py-2.5 hidden"></div>
+
         <!-- Output Content Box -->
         <div class="p-3.5 overflow-y-auto max-h-[580px] text-xs sm:text-sm prose-content leading-relaxed text-zinc-100" id="deepagent-output-box">
           <div class="h-48 flex flex-col items-center justify-center text-zinc-500 text-xs">
@@ -949,6 +952,11 @@
       if (deepAuditEl) {
         deepAuditEl.classList.add("hidden");
         deepAuditEl.innerHTML = "";
+      }
+      const deepSkillsEl = document.getElementById("deepagent-skills-container");
+      if (deepSkillsEl) {
+        deepSkillsEl.classList.add("hidden");
+        deepSkillsEl.innerHTML = "";
       }
 
       // Reset telemetry bars and set active running badges immediately
@@ -1363,6 +1371,86 @@
       `;
     }
 
+    function renderSkillsEfficiency(steps, resultObj, containerEl) {
+      if (!containerEl) return;
+      const list = Array.isArray(steps) ? steps : [];
+      const res = resultObj || {};
+      const skillMap = {
+        planner: { name: "todo_planner", icon: "📋", cls: "text-sky-300 border-sky-800/60 bg-sky-950/40" },
+        sql: { name: "catalog_skill", icon: "🦆", cls: "text-amber-300 border-amber-800/60 bg-amber-950/40" },
+        retriever: { name: "retriever_skill", icon: "⚡", cls: "text-emerald-300 border-emerald-800/60 bg-emerald-950/40" },
+        memory: { name: "memory_skill", icon: "🧠", cls: "text-purple-300 border-purple-800/60 bg-purple-950/40" },
+        code: { name: "code_dissector_skill", icon: "🔬", cls: "text-cyan-300 border-cyan-800/60 bg-cyan-950/40" },
+        eval: { name: "self_healing_eval", icon: "🩹", cls: "text-rose-300 border-rose-800/60 bg-rose-950/40" }
+      };
+
+      const counts = {};
+      let toolSteps = 0;
+      let retrieverCalls = 0;
+      let todoCalls = 0;
+
+      list.forEach(st => {
+        const t = String(st.type || "").toLowerCase();
+        if (["planner", "sql", "retriever", "memory", "code"].includes(t)) {
+          toolSteps += 1;
+        }
+        if (t === "retriever") retrieverCalls += 1;
+        if (t === "planner") todoCalls += 1;
+        if (skillMap[t]) {
+          counts[t] = (counts[t] || 0) + 1;
+        }
+      });
+
+      if (toolSteps === 0 && Object.keys(counts).length === 0) {
+        containerEl.classList.add("hidden");
+        containerEl.innerHTML = "";
+        return;
+      }
+
+      const stepOk = toolSteps <= 8;
+      const stepBadgeClass = stepOk
+        ? "bg-emerald-950/60 text-emerald-300 border border-emerald-800/50"
+        : "bg-amber-950/60 text-amber-300 border border-amber-800/50";
+      const stepLabel = stepOk ? `${toolSteps}/8 steps · PASS` : `${toolSteps}/8 steps · STEP_BLOAT`;
+
+      const pillsHtml = Object.entries(counts).map(([key, cnt]) => {
+        const meta = skillMap[key];
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono border ${meta.cls}">${meta.icon} ${meta.name} <strong class="opacity-90">&times;${cnt}</strong></span>`;
+      }).join("");
+
+      const healText = res.self_healing_applied
+        ? `Healed (${escapeHtml(String(res.healing_strategy || "reflection"))})`
+        : "Clean Pass";
+      const healCls = res.self_healing_applied ? "text-amber-300" : "text-emerald-300";
+
+      containerEl.classList.remove("hidden");
+      containerEl.innerHTML = `
+        <details class="group" open>
+          <summary class="flex items-center justify-between cursor-pointer select-none text-zinc-300 hover:text-white transition-colors">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold flex items-center gap-1.5">
+                <span>🛠️</span>
+                <span>Runtime Skills &amp; Guardrails</span>
+              </span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded ${stepBadgeClass}">${stepLabel}</span>
+            </div>
+            <span class="text-[10px] text-zinc-500 font-mono group-open:hidden">Expand ▾</span>
+            <span class="text-[10px] text-zinc-500 font-mono hidden group-open:inline">Collapse ▴</span>
+          </summary>
+          <div class="mt-2 pt-2 border-t border-zinc-800/70 space-y-2">
+            <div class="flex flex-wrap gap-1.5">${pillsHtml}</div>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-zinc-400">
+              <span>Retrieval Cap: <strong class="text-zinc-200">${retrieverCalls}/5</strong></span>
+              <span class="text-zinc-700">|</span>
+              <span>Todo Cap: <strong class="text-zinc-200">${todoCalls}/1</strong></span>
+              <span class="text-zinc-700">|</span>
+              <span>Self-Healing: <strong class="${healCls}">${healText}</strong></span>
+            </div>
+          </div>
+        </details>
+      `;
+    }
+
     function renderClaimAudit(resultObj, containerEl, isDeepAgent) {
       if (!containerEl) return;
       const res = resultObj || {};
@@ -1490,6 +1578,9 @@
       // Render Parallel Claim Audit Drawers
       renderClaimAudit(naive, document.getElementById("naive-claim-audit-container"), false);
       renderClaimAudit(deep, document.getElementById("deepagent-claim-audit-container"), true);
+
+      // Render Runtime Skills & Guardrails Drawer
+      renderSkillsEfficiency(deepSteps, deep, document.getElementById("deepagent-skills-container"));
 
       // Dynamically update top stepper to reflect actual pipeline path executed
       updateStepperFromResults(deepSteps, deep);
