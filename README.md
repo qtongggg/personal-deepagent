@@ -1,234 +1,179 @@
-# Personal DeepAgent — Multi-Agent Self-Healing RAG System
+# Personal DeepAgent: Multi-Agent Self-Healing RAG System
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangChain deepagents](https://img.shields.io/badge/LangChain-deepagents-green.svg)](https://github.com/langchain-ai/deepagents)
 [![LangGraph](https://img.shields.io/badge/State-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
-[![Tests: 158 Passed](https://img.shields.io/badge/tests-158%20passed-brightgreen.svg)](tests/)
-[![License: Proprietary](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg)](LICENSE)
+[![Tests: 190+ Passed](https://img.shields.io/badge/tests-190%2B%20passed-brightgreen.svg)](tests/)
+[![Universal Skills Repo](https://img.shields.io/badge/Companion-agent--skills-881337.svg)](https://github.com/qtongggg/agent-skills)
 
-An autonomous multi-hop research agent built with **LangChain's `deepagents`** harness and **`LangGraph`**, implementing a **Skill-Driven Agent Harness (Paradigm 2)** with dynamic `SKILL.md` discovery, active planning, and virtual scratchpad context management.
+An end-to-end **Self-Healing Agentic RAG & Harness Engineering** system built with **LangGraph**, **DuckDB**, **ChromaDB + BM25 + FlashRank**, and **Zero-Output-Token Verification Models** (**Gemini Decision 2** / **Jev** / local **Laya ModernBERT**).
+
+Unlike standard RAG pipelines that blindly split text and only evaluate *after* hallucinations happen, **Personal DeepAgent** enforces quality at every stage — from **pre-index chunk verification** to **hard runtime budget guards**, **in-flight self-healing**, and **offline 3-agent QA & auto-patching**.
 
 ---
 
-## 🎬 Live Arena Demo: Naive RAG vs. Personal DeepAgent
+## Live Arena Demo: Naive RAG vs. Personal DeepAgent
 
-Watch head-to-head execution where **Standard Naive RAG** fails (misses *Reflexion* completely), while **Personal DeepAgent** performs parallel multi-hop retrieval, cross-encoder reranking, and synthesizes an 11-dimension comparative matrix:
+Side-by-side execution where **Naive RAG** fails on multi-paper synthesis (misses *Reflexion* completely), while **Personal DeepAgent** runs parallel multi-hop retrieval, hybrid reranking, runtime skill tracking, and closed-loop claim verification:
 
 <p align="center">
   <img src="data/videos/demo_arena_showcase.gif" alt="Live Arena Demo: Naive RAG vs DeepAgent" width="100%" />
 </p>
 
-> 💡 *Generated automatically via Playwright & headless Chromium. High-definition recording available at [`data/videos/demo_arena_showcase.webm`](data/videos/demo_arena_showcase.webm).*
+> Recorded via Playwright & headless Chromium ([`data/videos/demo_arena_showcase.webm`](data/videos/demo_arena_showcase.webm)). Includes the live **Runtime Skills & Guardrails** drawer and **Parallel Claim Audit** inspector in [`src/templates/viewer.html`](src/templates/viewer.html).
 
 ---
 
-## 💡 What Personal DeepAgent Does
+## End-to-End Pipeline (From Chunking to Self-Improvement)
 
-Traditional RAG simply retrieves top-$k$ text chunks and dumps them into an LLM prompt. On complex, multi-document scientific questions, this fails: single-pass search misses connected facts across papers, token context explodes, LLMs hallucinate metadata counts, and markdown tables break.
-
-**Personal DeepAgent** acts like an autonomous senior research scientist:
-1. **Dynamic Skill Discovery (Paradigm 2)**: Starts with an ultra-lean context (~250 tokens) and dynamically discovers modular skills (`catalog`, `retriever`, `memory`, `ingestion`) via `SKILL.md` specifications just-in-time, avoiding prompt bloat.
-2. **Active Task Planning**: Maintains an explicit `to_dos` checklist in graph state to systematically plan and execute multi-hop investigations without skipping steps.
-3. **Virtual Scratchpad Workspace**: Offloads long retrieved chunks into virtual scratchpad files (`/workspace/notes.md`), keeping prompt memory focused and preventing context dilution.
-4. **Two-Stage Hybrid Retrieval & Cross-Encoder**: Fuses dense vector cosine search with sparse Okapi BM25, reranked by a local FlashRank ONNX cross-encoder.
-5. **Deterministic Catalog Engine**: Queries structured metadata via in-process DuckDB SQL over `catalog.csv` for deterministic, exact inventory counts.
-6. **Autonomous Long-Term Memory**: Proactively persists user identity, research constraints, and investigated topics across sessions via Mem0.
-7. **Defensive Guardrails**: Automatically sanitizes table pipes (`|` $\to$ `—`) and verifies canonical URLs verbatim against catalog metadata.
+```mermaid
+flowchart LR
+    S1["1. Pre-Eval Ingestion<br/>Section-Aware Chunking<br/>+ Staging Chroma Gate"] --> S2["2. Multi-Hop Retrieval<br/>SKILL.md + DuckDB SQL<br/>+ Hybrid BM25/FlashRank<br/>+ Budget Guards"]
+    S2 --> S3["3. In-Flight Self-Healing<br/>Gemini Decision 2 / Laya<br/>Claim Audit (>= 0.80)<br/>+ Grounded Rewrite"]
+    S3 --> S4["4. Offline 3-Agent QA<br/>Trace Auditor & Ledger<br/>Spec Cards -> Worktree<br/>Draft PRs"]
+```
 
 ---
 
-## 🧠 3-Agent Self-Improving Architecture & Shared Harness Engineering
+## Stage 1: Section-Aware Chunking & Pre-Index Quality Gate
 
-To keep live queries fast while fixing bad RAG queries, weak chunks, and code/prompt edge cases permanently over time, **Personal DeepAgent** decouples **live inference (short-term Jev shield)** from **offline QA & step-by-step GitHub PR self-improvement** across a shared **3-Tier Harness**:
+Most RAG systems dump blind 500-character splits straight into a vector store and only discover broken tables or dangling references after users see bad answers. **Personal DeepAgent shifts evaluation left into ingestion** ([`src/skills/ingestion/`](src/skills/ingestion/)):
+
+1. **Hierarchical Markdown Parsing (`parser.py`)**: Converts PDFs into structured Markdown preserving heading hierarchy and atomic Markdown tables.
+2. **Section-Aware Chunking (`chunker.py`)**:
+   - Splits by Markdown headers (`#`–`######`) up to **`max_words = 800`** (~1K tokens), coalescing tiny stubs (`min_words = 10`).
+   - Oversized sections split cleanly at paragraph breaks (`\n\n`) with **`overlap_paragraphs = 1`** and an overflow safety guard.
+   - Re-attaches `[Document: Title | Section: H1 > H2]` breadcrumbs to every chunk and keeps `| ... |` tables intact.
+3. **Ephemeral Pre-Index Quality Gate (`evaluator.py`)**:
+   - Before touching production `.chroma/`, stages candidate chunks in an **in-memory `chromadb.EphemeralClient()`**.
+   - Auto-generates **3 synthetic probe questions per chunk** to score **Recall@3** (vector distance `<= 1.8`) and **per-section hit rate**.
+   - Runs parallel **zero-output-token chunk integrity verification** (`completeness` + `boundary` average `>= 0.50`) to catch dangling references and mid-sentence cutoffs. Failing sections are refined or quarantined before indexing.
+
+### Pre-Eval Ingestion A/B Ablation *(ReAct, Reflexion, Toolformer — 12 Ground-Truth Queries)*
+
+> Full per-query breakdown and concrete failure examples in [`data/pre_eval_ablation.md`](data/pre_eval_ablation.md) · Reproduce: `python scripts/benchmark_pre_eval_ablation.py`
+
+| Metric | Without Pre-Eval *(Naive 500-char)* | **With Pre-Eval *(Section-Aware + Gate)*** | Delta |
+| :--- | :---: | :---: | :---: |
+| **Chunks Indexed** | `291` | **`48`** | **`-83.5%` index bloat** |
+| **Recall@3 / Recall@4** *(12 queries)* | `25.0%` / `50.0%` | **`91.7%` / `100.0%`** | **`+66.7` / `+50.0 pts`** |
+| **Broken Markdown Tables** | `78.8%` | **`0.0%`** | **`-78.8 pts`** |
+| **Mid-Sentence Cutoffs** | `95.2%` | **`12.5%`** | **`-82.7 pts`** |
+| **Chunk Integrity Pass Rate** (`gemini_decision_2`) | `0.0%` | **`83.3%`** (`boundary = 0.848`) | **`+83.3 pts`** |
+
+---
+
+## Stage 2: Multi-Hop Orchestration, Hybrid Retrieval & Budget Guards
+
+When a user query arrives, **Agent 1 (`src/agent.py`)** routes deterministically across modular runtime skills:
+
+- **Dynamic Skill Discovery (`SKILL.md`)**: Starts with a lean ~250-token manifest instead of stuffing monolithic tool schemas into every turn.
+- **Deterministic DuckDB SQL (`catalog_skill`)**: Inventory counts and paper listings bypass vector search completely and execute ANSI SQL over `data/catalog.csv` in sub-10ms (eliminating chunk-counting hallucinations).
+- **Two-Stage Hybrid Retrieval (`retriever_skill`)**: Fuses dense Chroma (`all-MiniLM-L6-v2`) + cached sparse Okapi BM25 (`_BM25_CACHE`, **`-39.3%` Stage 1 latency**) via **RRF** (`candidate_k = 25`), then reranks locally with **FlashRank (`ms-marco-TinyBERT-L-2-v2`)** to return `top_k = 4` chunks.
+- **Hard Python Budget & Abstention Guards (`ContextVar`)**:
+  - **`MAX_RETRIEVAL_CALLS = 5`**: Prevents multi-paper retrieval spirals — cut 3-paper synthesis (`S5`) tokens **`47.4%`** (`94.3K → 49.7K`) and steps **`9 → 5`**.
+  - **`MAX_TODO_WRITES = 1`**: Stops redundant closing planner turns — cut 2-paper comparison (`S2`) steps **`9 → 6`** and tokens **`32.2%`** (`87.2K → 59.1K`).
+  - **Early-Stop Abstention Guard**: Cuts unanswerable-query latency **`65%`** (`22.68s → 7.99s`) and tokens **`72%`** (`129K → 35.5K`).
+
+---
+
+## Stage 3: In-Flight Verification & Closed-Loop Self-Healing
+
+Before delivering any answer to the user, [`src/utils/rag_evaluator.py`](src/utils/rag_evaluator.py) and [`src/utils/self_healing.py`](src/utils/self_healing.py) run fast, non-generative verification:
+
+- **Unified Non-Generative Verification Layer (`src/utils/decision_engine.py`)**: Supports **Google Gemini Decision 2 (`$0` output tokens)**, **Jev Cloud**, and local **Laya ModernBERT** (sub-40ms local inference) with automatic fallback.
+- **Pre-Synthesis Evidence & Conflict Gate**: Checks evidence sufficiency and cross-source contradictions before synthesis.
+- **Atomic Claim Faithfulness Audit (`>= 0.80`) & Relevance Gate (`>= 0.60`)**: Splits the draft answer deterministically into atomic claims and verifies each claim in parallel (`fully_substantiated`, `subtle_extrapolation`, `unsupported_hallucination`, `direct_contradiction`, `safe_refusal_or_meta` — **`6/6` vs. Jev `4/6`** on real-claim calibration).
+- **Closed-Loop Self-Healing**: If faithfulness drops below `0.80`, the engine triggers an in-flight **Evidence-Grounded Rewrite** or **CRAG Re-Retrieval** and re-audits until grounded, plus runs Markdown table-pipe and verbatim catalog URL sanitizers (`src/utils/sanitizer.py`).
+
+---
+
+## Stage 4: Offline 3-Agent QA, Auto-Healer & Trace Auditing
+
+To permanently fix recurring edge cases without adding live latency, **Personal DeepAgent** separates live serving from offline QA and isolated PR healing via a shared `memory/` harness:
 
 <p align="center">
   <img src="docs/images/multiagent_harness_architecture.svg" alt="3-Agent Self-Improving RAG and Harness Architecture" width="100%" />
 </p>
 
-> Interactive notebook diagram: [`docs/MultiAgent_Harness_Architecture.html`](docs/MultiAgent_Harness_Architecture.html) · Architecture Spec: [`docs/superpowers/specs/2026-12-19-decoupled-qa-self-improving-architecture-design.md`](docs/superpowers/specs/2026-12-19-decoupled-qa-self-improving-architecture-design.md)
+> Interactive diagram: [`docs/MultiAgent_Harness_Architecture.html`](docs/MultiAgent_Harness_Architecture.html) · Design Spec: [`docs/superpowers/specs/2026-12-19-decoupled-qa-self-improving-architecture-design.md`](docs/superpowers/specs/2026-12-19-decoupled-qa-self-improving-architecture-design.md)
 
-| Agent / Tier | File(s) | Role |
+| Agent / Component | Key Files | Responsibility |
 | :--- | :--- | :--- |
-| **1. Live Query Agent** *(Short-Term Guard)* | `src/agent.py`, `src/skills/retriever_skill.py`, `src/utils/kb_sync.py` | Applies learned `data/query_hints.json` & `data/chunk_enrichments.json` overlays + `memory/decisions.md` invariants, runs **~0.34s Jev Draft-1 guard** (rewriting inline only if needed), and logs `TaskTraceLog` + `observed_chunks` to `logs/agent_runs.jsonl`. |
-| **2. Independent QA Agent** *(Offline Detector)* | `scripts/qa_agent.py`, `data/qa_rubric.json` | Cursor-scans new & Jev-rescued traces outside process time across **5 QA pillars**, deduplicates against `memory/ticket_index.md`, exports regression fixtures to `tests/regressions/auto_cases.json`, and emits `ErrorTicket` + `<=45`-line Spec Cards. |
-| **3. Self-Improving Debugger** *(Long-Term Fixer)* | `scripts/self_improve_agent.py`, `scripts/run_all_gates.py` | Resolves **1 ticket per isolated git worktree + cloned temp `.chroma/`** across 4 layers (Query Hint, Chunk Enrichment, Prompt/Skill, or scoped Code `<=50` lines), updates `memory/`, verifies L1–L4 gates, and opens a **GitHub Draft PR**. |
-| **Shared 3-Tier Harness** | `src/utils/harness_memory.py`, `memory/` | **Tier 1:** Persistent `decisions.md` & `ticket_index.md`; **Tier 2:** `<=45`-line condensed Spec Cards; **Tier 3:** L1 (JSON/AST/JS & `<=50`L diff guard), L2 (unit overlays), L3 (strict worktree replay + full `pytest`), L4 (non-shrinking `auto_cases.json` / `qa_rubric.json`). |
-| **📊 Query Tracker & Harness API** | `src/utils/query_tracker.py`, `src/api.py`, `src/templates/viewer.html` | Interactive clickable stage progress bar showing per-function latency (`ms`) + input/output/total tokens alongside Harness KPI counters and **Run QA Audit** (`GET /api/harness/status`, `POST /api/qa/run`). |
+| **Agent 1: Live Query Agent** | `src/agent.py`, `src/utils/kb_sync.py` | Serves live queries with learned overlays (`query_hints.json`, `chunk_enrichments.json`) and logs structured traces to `logs/agent_runs.jsonl`. |
+| **Agent 2: Independent QA Agent** | `scripts/qa_agent.py`, `memory/ticket_index.md` | Audits new traces offline (`--real-bugs-only`), flags latency/faithfulness/table defects, exports cumulative regressions (`tests/regressions/auto_cases.json`), and writes `<=45`-line Spec Cards (**`8/8` tickets `VERIFIED`, `0` OPEN**). |
+| **Agent 3: Self-Improving Debugger** | `scripts/self_improve_agent.py`, `scripts/run_all_gates.py` | Resolves tickets in isolated **git worktrees + cloned temp `.chroma/`**, enforces L1–L4 gates (`<=50`-line diff cap + full `pytest`), and opens GitHub **Draft PRs**. |
+| **Cross-Run Trace Auditor** | [`audit_ledger.jsonl`](audit_ledger.jsonl) · [`agent-skills`](https://github.com/qtongggg/agent-skills) | Tracks before-vs-after step & loop deltas across agent versions (`v1-baseline → v4-todo-capped`). |
 
 ---
 
-## 🔄 The Paradigm Shift: Before vs. After
+## Live Benchmark Summary (5-Scenario Arena & HotpotQA)
 
-```mermaid
-flowchart LR
-    subgraph Before ["❌ Before: Naive RAG (Paradigm 1)"]
-        direction TB
-        Q1["User Query"] --> SingleHop["Single-Pass Top-K"]
-        SingleHop --> BloatedPrompt["Bloated Prompt Context<br/>(Tool Schemas + Raw Chunks)"]
-        BloatedPrompt --> FragileOut["Missed Multi-Hop Facts<br/>& Hallucinated Counts"]
-    end
+> Reproducible 5-scenario run in [`data/benchmark_results.json`](data/benchmark_results.json) & [`data/benchmark_results.md`](data/benchmark_results.md).
 
-    subgraph After ["✅ After: Personal DeepAgent (Paradigm 2)"]
-        direction TB
-        Q2["User Query"] --> Discover["JIT Skill Discovery<br/>(list_available_skills)"]
-        Discover --> Plan["Active Planner (to_dos)"]
-        Plan --> MultiHop["Multi-Hop Execution<br/>• DuckDB SQL Catalog<br/>• Hybrid Retriever + Cross-Encoder<br/>• Mem0 Long-Term Memory"]
-        MultiHop --> VFS["Virtual Workspace (/workspace/notes.md)"]
-        VFS --> Guard["Sanitizers & Guardrails"]
-        Guard --> GroundedOut["Grounded Synthesis Matrix<br/>+ Verbatim Citations"]
-    end
-```
-
-| Architectural Dimension | Before: Standard Naive RAG (Paradigm 1) | After: Personal DeepAgent (Paradigm 2) | Impact Lift |
-| :--- | :--- | :--- | :--- |
-| **Tool & Skill Loading** | **Monolithic & Eager**: Injects 15–30 raw tool JSON schemas directly into every turn (4,000–8,000 tokens burned). | **Dynamic & JIT**: Discovers skills on-demand via `SkillRegistry` from `SKILL.md`. Initial context is **~250 tokens**. | **95% Token Savings** ⚡ |
-| **Reasoning & Planning** | **Single-Pass Blind Hop**: Sends one query to vector search and immediately attempts to answer. | **Active Multi-Hop ReAct**: Decomposes goals into a dynamic `to_dos` plan, querying iteratively across multiple hops. | **Zero Skipped Steps** 🎯 |
-| **Context Management** | **Prompt Stuffed**: Dumps 5–10 raw chunks directly into prompt, causing attention dilution. | **Virtual Workspace (VFS)**: Offloads working notes to `/workspace/notes.md`, keeping prompt context focused. | **High Needle-in-Haystack Recall** 🧠 |
-| **Document Retrieval** | **Dense Vector Only**: Fails on exact technical acronyms and complex multi-paper relationships. | **Two-Stage Hybrid + Rerank**: Dense Cosine + Sparse BM25 fused via RRF, reranked by local FlashRank cross-encoder. | **+40.0% Fact Recall** 🚀 |
-| **Metadata & Counts** | **Hallucinated Vector Estimates**: Tries to estimate paper inventories by counting retrieved text chunks ($\\pm 50\\%$ error). | **Deterministic DuckDB SQL**: Executes ANSI SQL over structured metadata (`catalog.csv`) for exact counts in sub-10ms. | **Deterministic Exact Counts** 🛡️ |
-| **Session Memory** | **Stateless**: Forgets user identity, past queries, and research constraints across sessions. | **Long-Term Memory (Mem0)**: Autonomously persists user role, preferences, and findings cross-session. | **Cross-Session Continuity** 💾 |
-| **Output Integrity** | **Table Breakage Risk**: Unescaped pipe characters (`|`) corrupt markdown comparison columns. | **Pipe & Citation Sanitizers**: Built-in guardrails preserve column alignment and verify verbatim canonical URLs. | **Clean Markdown Tables** 📊 |
-
----
-
-## 🧪 Empirical Test Cases Tested for This Approach
-
-To validate Personal DeepAgent against traditional RAG architectures, we tested and benchmarked the system across 5 rigorous scenarios:
-
-### 1. Multi-Hop Cross-Paper Comparison (*ReAct vs. Reflexion*)
-- **Test Objective**: Verify whether the agent can synthesize an 11-dimension comparative matrix across two independent research papers.
-- **Before (Standard Naive RAG)**: **FAILED**. A single top-5 vector search only retrieved *ReAct* chunks and completely missed *Reflexion*, admitting: *"The context does not mention Reflexion at all... direct comparison is not possible."*
-- **After (Personal DeepAgent)**: **PASSED (100% Success)**. DeepAgent decomposed the query into two targeted hops, retrieved both papers, drafted intermediate notes in `/workspace/notes.md`, and synthesized a full comparative matrix (reasoning loops, benchmark performance on HumanEval/ALFWorld, memory buffers, halting criteria) with verified citations.
-
-### 2. Multi-Hop Entity Chain (*Stanford HotpotQA: Kiss and Tell $\to$ Shirley Temple $\to$ Chief of Protocol*)
-- **Test Objective**: Answer a question requiring two disconnected entity hops (*"Which government position was held by the actress who starred in the 1945 film Kiss and Tell?"*).
-- **Before (Single-Pass Baseline)**: **FAILED**. Retrieved the film *Kiss and Tell* and identified Shirley Temple, but lacked the second hop to her diplomatic career.
-- **After (Personal DeepAgent)**: **PASSED (100% Exact Match)**.
-  - *Hop 1*: Retrieved *Kiss and Tell* $\to$ extracted actress Shirley Temple.
-  - *Hop 2*: Autonomously dispatched targeted sub-query `retrieve_knowledge_chunks("Shirley Temple government position ambassador")` $\to$ retrieved her diplomatic biography and answered: **"Chief of Protocol of the United States"** (**Exact Match: 100%, Fact Recall: 100%**).
-
-### 3. Geographic & Director Entity Synthesis (*Stanford HotpotQA: Big Stone Gap $\to$ Adriana Trigiani $\to$ Greenwich Village*)
-- **Test Objective**: Trace from a film to its director and find their current residential location (*"Where does the author and director of the 2014 comedy-drama film Big Stone Gap currently reside?"*).
-- **Before (Single-Pass Baseline)**: **FAILED**. Retrieved the movie article but missed the residence of the director.
-- **After (Personal DeepAgent)**: **PASSED (100% Exact Match)**. In Hop 1 identified director Adriana Trigiani; in Hop 2 queried her author biography, returning **"Greenwich Village, New York City"** (**Exact Match: 100%, Fact Recall: 100%**).
-
-### 4. Deterministic Inventory Counts (*SQL vs. Vector Hallucination*)
-- **Test Objective**: Answer exact corpus count queries (*"How many papers on Waqf were published in 2020 in the catalog?"*).
-- **Before (Vector RAG)**: **FAILED**. Vector DB returned 5 random chunks mentioning Waqf and guessed "approximately 5 papers" or hallucinated numbers.
-- **After (Personal DeepAgent)**: **PASSED (Sub-10ms)**. Recognized the count intent, bypassed vector DB, executed ANSI SQL (`SELECT COUNT(*) FROM catalog WHERE lower(title) LIKE '%waqf%' AND year = 2020`) via DuckDB, and returned the verified exact count and canonical URLs with deterministic SQL accuracy.
-
-### 5. Unified System-1 Decision Engine & Real-Time Self-Healing
-- **Architecture**: Integrated **Laya (Open-Weight ModernBERT Local Decision Model)** as primary local inference (~30ms, $0.00 cost) with **Jev (`TypeSafe AI`)** as cloud fallback.
-- **Closed-Loop Self-Healing**: Real-time post-synthesis verification detects ungrounded assertions before delivering to users. If any claim fails the System-1 `choice` or `noul` audit, the agent automatically reflects on the specific critique, rewrites the response strictly using retrieved evidence, and delivers with certified grounding.
-- **Results**:
-  - **Faithfulness Score**: **94.0%+** (High factual grounding verified against retrieved source chunks).
-  - **Supporting Fact Recall Lift**: **+40.0%** over single-pass RAG (from 60.0% to **100.0%**).
-  - **Decision Latency**: Sub-40ms local inference via Laya (vs. 6.5s LLM autoregressive decoding).
-  - **Cost**: **$0.00 Local Inference** (100% offline, zero API fees).
-
-### 📊 Benchmark Summary (Live 5-Scenario Run · Gemini Decision 2)
-
-> Latest reproducible run saved in [`data/benchmark_results.json`](data/benchmark_results.json) & [`data/benchmark_results.md`](data/benchmark_results.md) (powered by **Gemini Decision 2** with `safe_refusal_or_meta`, pre-synthesis evidence gate, and Early-Stop Abstention Guard).
-
-| Scenario | **Standard Naive RAG** *(1-shot vector)* | **Personal DeepAgent** *(Multi-Hop + SQL + Gemini Decision 2)* | Winner |
+| Scenario | **Naive RAG** *(1-shot vector)* | **Personal DeepAgent** *(Multi-Hop + SQL + Gemini Decision 2)* | Winner |
 | :--- | :--- | :--- | :---: |
-| **1. Direct Factual**<br>*(Toolformer Section 3 tools)* | `3.18 s` · `2,229 tok` · `5 ch` · `faith=1.000`<br>❌ **Missed:** *"documents do not include Section 3"* | `11.74 s` · `35,821 tok` · `10 ch` · **`faith=1.000`**<br>✅ **Complete grounded answer** (`2,540 chars`) | **DeepAgent** |
-| **2. 2-Paper Compare**<br>*(ReAct vs. Reflexion)* | `3.19 s` · `4,015 tok` · `5 ch` · `faith=0.944`<br>❌ **Partial:** *"can only partially answer"* (missed Reflexion) | `27.56 s` · `87,238 tok` · `24 ch` · **`faith=0.864`**<br>✅ **Both papers compared** (`5,310 chars`) | **DeepAgent** |
-| **3. Exact Count & List**<br>*(Catalog inventory)* | `2.45 s` · `5,326 tok` · `5 ch` · `faith=0.750`<br>❌ **Wrong:** answered **`256,227 papers`** *(wrong chunk)* | **`4.65 s`** · `15,964 tok` · `0 ch` *(DuckDB SQL)*<br>✅ **Exact:** **`29 papers`** + full title/year table | **DeepAgent** |
-| **4. Unanswerable / Abstention**<br>*(Toolformer GPU & hours)* | **`1.06 s`** · **`2,123 tok`** · `5 ch` · `faith=1.000`<br>✅ Clean abstention | **`7.99 s`** · `35,513 tok` · `15 ch` · **`faith=1.000`**<br>✅ Clean abstention *(Early-Stop Guard: `-65%` time, `-72%` tokens)* | **Tie** *(Naive faster)* |
-| **5. 3-Paper Synthesis**<br>*(ReAct + Reflexion + Toolformer)* | `2.80 s` · `2,765 tok` · `5 ch` · `faith=1.000`<br>❌ **Incomplete:** missed ReAct (`2,051 chars`) | `36.31 s` · `94,339 tok` · `18 ch` · **`faith=0.824`**<br>✅ **All 3 papers synthesized** (`9,272 chars`) | **DeepAgent** |
+| **1. Direct Factual** *(Toolformer Sec. 3)* | Missed Section 3 completely | `11.74s` · **`faith = 1.000`** · Complete grounded answer | **DeepAgent** |
+| **2. 2-Paper Compare** *(ReAct vs. Reflexion)* | Missed Reflexion (*"cannot compare"*) | **6 steps** · `59.1K tok` (`-32%` v4) · **`faith = 0.833–0.864`** | **DeepAgent** |
+| **3. Exact Count & List** *(Catalog inventory)* | Hallucinated `256,227 papers` | **`4.65s`** · DuckDB SQL · **Exact `29 papers`** + URLs | **DeepAgent** |
+| **4. Unanswerable** *(Toolformer GPU/hours)* | Clean abstention (`1.06s`) | Clean abstention (`7.99s`, Early-Stop: `-65%` time, `-72%` tok) | **Tie** |
+| **5. 3-Paper Synthesis** *(ReAct + Reflexion + Toolformer)* | Missed ReAct | **5 steps** · `49.7K tok` (`-47%` v3) · **`faith = 0.824`** | **DeepAgent** |
 
-| System Capability | Single-Pass Naive RAG | **Personal DeepAgent** |
-| :--- | :---: | :---: |
-| **Multi-Paper Task Completion** | Partial / Missed papers (1–4) | **5 / 5 Complete** ✅ |
-| **Inventory Counts (SQL vs Vector)** | Wrong (`256,227` hallucinated from chunk) | **100% Exact (`29`, DuckDB SQL)** |
-| **Closed-Loop Self-Healing** | ❌ None | **✅ Live Loop-1 + Gemini Decision 2** |
-| **Early-Stop Abstention Guard** | — | **`22.68 s → 7.99 s` (`-65%`), `129K → 35.5K tok` (`-72%`)** |
-| **HotpotQA Multi-Hop Recall / EM** | 60.0% / 60.0% | **100.0% / 100.0%** (5 / 5) |
-
-### 🧪 Pre-Eval Ingestion Ablation *(Without Pre-Eval vs. With Pre-Eval)*
-
-> Controlled A/B test on **ReAct, Reflexion, and Toolformer** in isolated in-memory ChromaDB (`chromadb.EphemeralClient()`, 12 ground-truth needle queries). Full per-query breakdown & failure examples in [`data/pre_eval_ablation.md`](data/pre_eval_ablation.md) · [`scripts/benchmark_pre_eval_ablation.py`](scripts/benchmark_pre_eval_ablation.py).
-
-| Metric | Without Pre-Eval *(Naive 500-char)* | **With Pre-Eval *(Section-Aware + Gate)*** | Delta |
-| :--- | :---: | :---: | :---: |
-| **Chunks Indexed** | `291` | **`48`** | **`-83.5%` bloat** |
-| **Recall@3 / Recall@4** *(12 queries)* | `25.0%` / `50.0%` | **`91.7%` / `100.0%`** | **`+66.7` / `+50.0 pts`** |
-| **Broken Markdown Tables** | `78.8%` | **`0.0%`** | **`-78.8 pts`** |
-| **Mid-Sentence Cutoffs** | `95.2%` | **`12.5%`** | **`-82.7 pts`** |
-| **Chunk Integrity Pass Rate** (`gemini_decision_2`) | `0.0%` | **`83.3%`** (`boundary=0.848`) | **`+83.3 pts`** |
+- **Task Completion:** **`5/5`** vs. Naive RAG missing papers or hallucinating counts on 4/5 scenarios.
+- **HotpotQA Multi-Hop Benchmark:** **`100.0%` Recall / `100.0%` EM** (`5/5`) vs. `60.0%` single-pass baseline.
 
 ---
 
-## 🧩 The Modular Skills Suite
+## Modular Skills Directory
 
-Every skill in `src/skills/` is a self-contained capability package conforming to the `SKILL.md` specification standard:
-
-| Skill Package | Core Engine | Dynamic Agent Tool | Developer CLI Script | Responsibility |
-| :--- | :--- | :--- | :--- | :--- |
-| **`catalog`** | In-Process DuckDB SQL | `query_catalog_sql` | `scripts/benchmark_comparison.py` | Exact inventory counts, author stats, and canonical URL verification. |
-| **`retriever`** | Hybrid Chroma + BM25 + FlashRank | `retrieve_knowledge_chunks` | `scripts/run_industry_benchmark.py` | Two-stage hybrid search with ONNX cross-encoder reranking and breadcrumb preservation. |
-| **`memory`** | Mem0 Semantic Memory | `search_memory`, `add_memory` | `scripts/run_agent.py` | Cross-session persistence of user identity, academic constraints, and topics. |
-| **`ingestion`** | PyMuPDF4LLM + Jev Decision Model | `ingest_pdf_document` | `scripts/ingest_doc.py` | Layer 1 semantic PDF parsing, chunk health audits, and quarantine self-healing gate. |
-| **`code_dissector`** | Python AST & Execution Tracing | `code_dissector` | `tests/test_code_dissector_skill.py` | Step-by-step code walkthrough, under-the-hood internal mechanics, and runtime state tracing. |
-
+- **Runtime Agent Skills (`src/skills/`)** — loaded dynamically by `SkillRegistry`:
+  - `catalog` (DuckDB SQL) · `retriever` (Hybrid Chroma + BM25 + FlashRank) · `ingestion` (Pre-Eval Chunking Pipeline) · `memory` (Mem0) · `code_dissector` (Python AST tracing)
+- **Repo Ops Skills (`.agents/skills/`)** — developer QA & profiling playbooks:
+  - `live-arena-qa` (Playwright SSE/UI smoke gate) · `profiling-arena-latency` (stage-level wall-clock profiler) · `self-healing-loop` (continuous eval & Draft PR workflow)
+- **Universal Platform-Agnostic Skills** — published separately at **[`qtongggg/agent-skills`](https://github.com/qtongggg/agent-skills)** (`agent-output-auditor`, `issue-solving-procedure`).
 
 ---
 
-## 🚀 Quickstart
+## Quickstart
 
-### 1. Setup & Installation
+### 1. Install & Configure
 ```bash
 git clone https://github.com/qtongggg/personal-deepagent.git
 cd personal-deepagent
 
-# Create virtual environment and install dependencies
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
 
-### 2. Configure Environment Keys
-Create a `.env` file from `.env.example`:
+Create `.env` from `.env.example`:
 ```env
-OPENAI_API_KEY=sk-...
-DEEPSEEK_API_KEY=sk-...
-MEM0_API_KEY=m0-...
-DEFAULT_MODEL=gpt-4o
-
-# Optional: Jev Decision Model for sub-500ms RAG evaluation
-JEV_API_KEY=jev-...
+DEEPSEEK_API_KEY=sk-...          # or OPENAI_API_KEY / ANTHROPIC_API_KEY / GOOGLE_API_KEY
+DEFAULT_MODEL=deepseek-chat
+DECISION_ENGINE=gemini           # gemini | jev | laya | auto
+GEMINI_API_KEY=...               # optional: Gemini Decision 2 ($0 output tokens)
+JEV_API_KEY=...                  # optional: Jev Cloud fallback
+MEM0_API_KEY=...                 # optional: cross-session memory
 ```
 
-### 3. Run the Test Suite & Harness Gates
+### 2. Run Tests, Benchmarks & Live Arena
 ```bash
-# Run the full pytest suite (with local Laya mocked off in CI-style runs)
+# Run unit & regression test suite
 pytest -q
 
-# Run L1–L4 Harness Verification Gates (CI-safe offline check)
-python scripts/run_all_gates.py --ci-safe --skip-diff-cap
-
-# Verify Paradigm 2 Skill Registry and Dynamic Tool Execution specifically
-pytest tests/test_skill_registry.py tests/test_paradigm2_agent.py -v
-```
-
-### 4. Run the Web Arena, Query Tracker & Offline QA / Self-Improving Agents
-```bash
-# Start the interactive Head-to-Head Arena & Query Tracker UI on http://127.0.0.1:8000
+# Start Live Arena & Runtime Skills UI on http://127.0.0.1:8000
 uvicorn src.api:app --host 127.0.0.1 --port 8000
 
-# Audit pending & Jev-rescued traces offline (Agent 2 — QA)
+# Reproduce Pre-Eval Ingestion A/B Ablation (in-memory EphemeralClient, prod DB untouched)
+python scripts/benchmark_pre_eval_ablation.py
+
+# Run Offline QA Agent (Agent 2) & Self-Improving Debugger dry-run (Agent 3)
 python scripts/qa_agent.py audit
-
-# Debug next open ticket in an isolated worktree -> L1-L4 gates -> Draft PR (Agent 3)
 python scripts/self_improve_agent.py --dry-run
-
-# Run the HotpotQA multi-hop benchmark
-python scripts/run_industry_benchmark.py --samples 5 --agentic --evaluator jev
 ```
 
 ---
 
-## 📝 License
+## License
 
-Copyright © 2026 Mah Qing Tong (QT). All Rights Reserved. Proprietary software. See [LICENSE](LICENSE) for terms.
+Copyright © 2026–2027 Mah Qing Tong (QT). All Rights Reserved. See [LICENSE](LICENSE) for terms.
