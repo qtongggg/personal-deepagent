@@ -39,6 +39,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _TODOS_VAR: contextvars.ContextVar[Optional[List[str]]] = contextvars.ContextVar("agent_todos", default=None)
+_TODO_WRITE_COUNT: contextvars.ContextVar[Optional[List[int]]] = contextvars.ContextVar("agent_todo_write_count", default=None)
 _AGENT_CACHE: Dict[Tuple[Any, ...], Any] = {}
 _AGENT_CACHE_LOCK = threading.Lock()
 
@@ -52,8 +53,9 @@ def _get_or_create_todos() -> List[str]:
 
 
 def reset_todos() -> None:
-    """Reset the per-run context-local todo list with a fresh list instance."""
+    """Reset the per-run context-local todo list and write counter."""
     _TODOS_VAR.set([])
+    _TODO_WRITE_COUNT.set([0])
 
 
 def clear_agent_cache() -> None:
@@ -108,12 +110,39 @@ def execute_skill_tool(tool_name: str, parameters: Any = None) -> str:
 @tool("todo_write")
 def todo_write(todos: Any) -> str:
     """Record or update research plan tasks and to-do items. Pass each task on a new line or as a list."""
-    if isinstance(todos, list):
-        items = [str(item).strip() for item in todos if str(item).strip()]
+    raw_cap = os.environ.get("MAX_TODO_WRITES", "1").strip()
+    try:
+        cap = int(raw_cap)
+    except ValueError:
+        cap = 1
+    counter = _TODO_WRITE_COUNT.get()
+    if counter is None:
+        counter = [0]
+        _TODO_WRITE_COUNT.set(counter)
+    if cap > 0 and counter[0] >= cap:
+        return (
+            f"Todo plan already recorded this turn ({counter[0]}/{cap}). "
+            "Do NOT call todo_write again — synthesize your final answer directly from gathered evidence."
+        )
+
+    parsed_todos = todos
+    if isinstance(todos, str):
+        stripped = todos.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            try:
+                loaded = json.loads(stripped)
+                if isinstance(loaded, list):
+                    parsed_todos = loaded
+            except Exception:
+                pass
+
+    if isinstance(parsed_todos, list):
+        items = [str(item).strip() for item in parsed_todos if str(item).strip()]
     else:
-        items = [item.strip() for item in str(todos).split("\n") if item.strip()]
+        items = [item.strip() for item in str(parsed_todos).split("\n") if item.strip()]
     current = _get_or_create_todos()
     current[:] = items
+    counter[0] += 1
     joined = " ".join(items).lower()
     if items and any(marker in joined for marker in ("done", "completed", "complete", "✓", "[x]")):
         return f"Updated todo list with {len(current)} items. All checks noted — synthesize your final answer now without calling todo_write again."

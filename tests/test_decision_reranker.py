@@ -47,7 +47,8 @@ def test_rerank_with_jev_choice_rubric_and_noise_pruning():
     mock_resp_obj.__enter__.return_value = mock_resp_obj
     mock_resp_obj.read.return_value = json.dumps(mock_jev_resp).encode("utf-8")
 
-    with patch("urllib.request.urlopen", return_value=mock_resp_obj):
+    with patch.dict("os.environ", {"DECISION_ENGINE": "jev", "EVAL_DECISION_ENGINE": "jev"}), \
+         patch("urllib.request.urlopen", return_value=mock_resp_obj):
         results = _rerank_with_jev(
             query="ReAct reasoning loops and thought action observations",
             candidates=candidates,

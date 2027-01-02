@@ -10,14 +10,14 @@
 - **GitHub**: https://github.com/qtongggg
 
 ## Professional Summary
-Solutions-driven LLM Engineer at Zetrix AI with a Bachelor of Computer Science in Data Science from Monash University Malaysia. Proven track record in designing client-centric AI solutions, production Agentic RAG workflows, and modular Agent Skills (`SKILL.md` / MCP). Frequently serving as the Person-in-Charge (PIC) across key AI initiatives, adept at bridging business requirements with robust technical architecture to lead projects from initial scoping to production delivery. Proven expertise in hybrid dense/sparse retrieval, cross-encoder reranking, and full-stack backend development for robust enterprise AI applications.
+Solutions-driven LLM Engineer at Zetrix AI with a Bachelor of Computer Science in Data Science from Monash University Malaysia. Specializes in production AI Agent Harnesses, Custom Agent Skills (`SKILL.md` / CLI / MCP), and Self-Healing Agentic RAG — building automated thinking-procedure auditors, stage-level latency profilers, and closed-loop QA systems that make agents measurably more reliable run after run. Frequently serving as the Person-in-Charge (PIC) across key AI initiatives, adept at bridging business requirements with robust technical architecture to lead projects from initial scoping to production delivery.
 
 ## Technical Skills
-- **LLM & Agentic Systems**: LangGraph, LangChain, Dify (Agent Workflows & Knowledge Bases), Model Context Protocol (MCP), Agent Skills (`SKILL.md`), Multi-Agent Orchestration, Human-in-the-Loop (HITL), Prompt Engineering.
-- **RAG & Information Retrieval**: Hybrid Search, Dense & Sparse Retrieval (BM25), Qdrant, ChromaDB, Cross-Encoder Reranking, Multi-Hop Retrieval, Hierarchical Ingestion.
-- **Programming & Backend**: Python, FastAPI, TypeScript, JavaScript, SQL, REST APIs, Next.js, Server-Sent Events (SSE).
+- **Agentic Systems & Custom Skills**: Custom Agent Skills (`SKILL.md` + CLI), Model Context Protocol (MCP), LangGraph, LangChain, Dify (Agent Workflows & Knowledge Bases), Multi-Agent Orchestration, Agent Trace & Thinking-Procedure Auditing, Automated E2E QA & Latency Profiling, Human-in-the-Loop (HITL), Prompt Engineering.
+- **Self-Healing RAG & Evaluation**: Closed-Loop Self-Healing, System-1 Decision Modeling (Gemini Decision 2 / Laya / Jev), Hybrid Search, Dense & Sparse Retrieval (BM25), Qdrant, ChromaDB, Cross-Encoder Reranking, Multi-Hop Retrieval, Hierarchical Ingestion.
+- **Programming & Backend**: Python, FastAPI, TypeScript, JavaScript, SQL, REST APIs, Next.js, Server-Sent Events (SSE), Playwright.
 - **Machine Learning**: PyTorch, Hugging Face Transformers, BERT Prefix Prompt-Tuning, CNNs, Embeddings, Self-Attention from scratch.
-- **Databases & DevOps**: PostgreSQL, DuckDB, MongoDB, Git, Docker, Linux, Pytest, GitHub Actions, CI/CD.
+- **Databases & DevOps**: PostgreSQL, DuckDB, MongoDB, Git, Git Worktrees, Docker, Linux, Pytest, GitHub Actions, CI/CD.
 
 ## Professional Experience
 
@@ -42,16 +42,24 @@ Solutions-driven LLM Engineer at Zetrix AI with a Bachelor of Computer Science i
 ## Technical Projects
 *AI application development • RAG • Agentic systems • Backend engineering*
 
-### 1. Personal DeepAgent — Autonomous AI Agent System
-- **Stack**: LangGraph, Agent Skills (`SKILL.md`), Hybrid RAG, Jev Decision Model, FastAPI, DuckDB, FlashRank, SSE
-- **Overview**: An enterprise-grade autonomous AI research and agent system with deterministic tool execution, automated multi-hop reasoning, and a 2-layer evaluation harness.
+### 1. Personal DeepAgent — Multi-Agent Self-Improving RAG System
+- **Stack**: LangGraph, LangChain `deepagents`, Agent Skills (`SKILL.md`), Gemini Decision 2, Jev, Laya, ChromaDB, BM25, DuckDB, FlashRank, FastAPI, SSE
+- **Overview**: A decoupled **3-agent self-improving research & RAG system** (*Live Query Agent* → *Independent QA Agent* → *Self-Improve / Auto-Healer*) coordinated through a shared `memory/` harness with deterministic tool execution and automated regression testing.
 - **Key Capabilities**:
-  - Architected a **multi-agent orchestration graph** featuring **dynamic planning** with step-budget guardrails, a **ReAct research agent**, and modular sub-agent workers with isolated execution.
-  - Implemented modular **Agent Skills (`SKILL.md` / MCP)** and two-stage **hybrid retrieval** combining dense vector embeddings with sparse BM25 indexing in **DuckDB** and **FlashRank cross-encoder reranking**.
-  - Integrated the **Jev non-generative decision model (TypeSafe AI)** into a **2-layer RAG evaluation harness** for sub-500ms atomic claim verification, cutting evaluation costs by **90%** with zero output token fees.
-  - Built an interactive web interface powered by an asynchronous **FastAPI backend** with **Server-Sent Events (SSE) streaming** and **Human-in-the-Loop (HITL)** approval workflows.
+  - Architected a **3-agent decoupled harness** sharing `memory/` (`decisions.md` invariants, `ticket_index.md`, and `<=45`-line Spec Cards) so every live trace is audited offline without supervisor-LLM overhead; added `--real-bugs-only` QA triage and auto-exported regressions (`tests/regressions/auto_cases.json`).
+  - Implemented dynamic **Agent Skills (`SKILL.md`)**, **DuckDB SQL** exact catalog querying, and **hybrid retrieval** (ChromaDB + BM25 + RRF + FlashRank) with **`_BM25_CACHE` (`-39.3%` Stage 1 latency)**, a hard `ContextVar` retrieval cap cutting 3-paper synthesis tokens **`47.4%`** (`94.3K → 49.7K`) and latency **`24.9%`**, and an **Early-Stop Guard** cutting unanswerable-query latency **`65%`** (`22.68 s → 7.99 s`) and tokens **`72%`**.
+  - Built a unified **System-1 Decision Engine** supporting **Google Gemini Decision 2 (`0` output tokens)**, **Jev Cloud**, and thread-safe local **Laya** — powering a pre-synthesis **Sufficiency & Cross-Source Conflict Gate**, Loop-1 closed-loop self-healing, and `safe_refusal_or_meta` claim auditing (**`6/6` vs. Jev `4/6`** on real-claim calibration).
+  - Validated on a reproducible **5-scenario live benchmark** vs. Naive RAG (**`5/5` task completion**, `0.824–1.000` faithfulness, exact DuckDB SQL counts vs. Naive RAG hallucinating from chunks) and exposed via an async **FastAPI + SSE Live Arena UI**.
 
-### 2. AI Job Search & Resume Agent
+### 2. Universal Agent Output Auditor & Engineering Skills Suite
+- **Stack**: Agent Skills (`SKILL.md`), Python CLI, Playwright, JSONL Audit Ledger, Git Worktrees, Pytest
+- **Overview**: A suite of reusable, deterministic Agent Skills engineered to audit agent reasoning/tool behavior, profile wall-clock latency bottlenecks, gate live E2E regressions, and automate Loop-2 self-healing PRs.
+- **Key Capabilities**:
+  - Built **`agent-output-auditor`** (`SKILL.md` + `audit_agent_run.py` CLI), a platform-agnostic auditor for LangGraph, Dify, MCP, and OpenAI/Gemini/Anthropic traces that detects `RETRY_LOOP`, `DUPLICATE_TOOL_ARGS`, `STEP_BLOAT`, and `FLAWED_PREMISE`, tracking versioned before-vs-after deltas in `audit_ledger.jsonl` (verified `9 → 5` steps on 3-paper synthesis).
+  - Authored **`profiling-arena-latency`** (`profile_arena.py`) and **`live-arena-qa`** (`qa_arena_smoke.py`) executable skills for stage-level latency profiling (pinpointing BM25 rebuilds for `-39%` Stage 1 latency) and automated Playwright SSE/schema/console regression gating.
+  - Engineered **`self-healing-loop`**, a Loop-2 operational skill automating continuous adversarial/chaos probing, `BugMiner` failure triage, cumulative regression export (`tests/regressions/auto_cases.json`), and isolated git-worktree Draft PR generation.
+
+### 3. AI Job Search & Resume Agent
 - **Stack**: LangChain, MCP, Qdrant, Hybrid Search, JSearch API
 - **Overview**: Autonomous multi-agent pipeline automating job retrieval, semantic candidate ranking, and personalized outreach drafting.
 - **Key Capabilities**:
@@ -59,7 +67,7 @@ Solutions-driven LLM Engineer at Zetrix AI with a Bachelor of Computer Science i
   - Implemented dense and sparse BM25 **hybrid retrieval with cross-encoder reranking** in **Qdrant** for high-precision resume-to-job matching.
   - Developed an **orchestration workflow** managing query rewriting, information retrieval, ranking, and final response generation.
 
-### 3. Smart Expense Tracker by OCR & AI Analytics
+### 4. Smart Expense Tracker by OCR & AI Analytics
 - **Stack**: Kotlin, Firebase, Taggun OCR, Real-Time Database, Mobile Architecture
 - **Overview**: End-to-end mobile expense management and receipt parsing application.
 - **Key Capabilities**:

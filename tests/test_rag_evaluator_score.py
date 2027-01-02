@@ -27,7 +27,8 @@ def test_evaluate_answer_relevance_jev_score_primitive():
     mock_resp_obj.__enter__.return_value = mock_resp_obj
     mock_resp_obj.read.return_value = json.dumps(mock_jev_resp).encode("utf-8")
 
-    with patch("urllib.request.urlopen", return_value=mock_resp_obj):
+    with patch.dict("os.environ", {"DECISION_ENGINE": "jev", "EVAL_DECISION_ENGINE": "jev"}), \
+         patch("urllib.request.urlopen", return_value=mock_resp_obj):
         result = evaluate_answer_relevance_jev(
             query="Compare ReAct vs Reflexion reasoning loops",
             response_text="ReAct interleaves thoughts and actions, whereas Reflexion adds episodic self-critique.",
@@ -53,7 +54,8 @@ def test_evaluate_faithfulness_jev_choice_diagnosis():
     mock_resp_obj.__enter__.return_value = mock_resp_obj
     mock_resp_obj.read.return_value = json.dumps(mock_jev_resp).encode("utf-8")
 
-    with patch("urllib.request.urlopen", return_value=mock_resp_obj), \
+    with patch.dict("os.environ", {"DECISION_ENGINE": "jev", "EVAL_DECISION_ENGINE": "jev"}), \
+         patch("urllib.request.urlopen", return_value=mock_resp_obj), \
          patch("src.utils.rag_evaluator.extract_atomic_statements", return_value=["Claim 1", "Claim 2"]):
         result = evaluate_faithfulness_jev(
             response_text="Claim 1. Claim 2.",
@@ -94,7 +96,8 @@ def test_evaluate_answer_relevance_jev_normalizes_legend_score_and_sends_criteri
         resp_obj.read.return_value = json.dumps(mock_jev_resp).encode("utf-8")
         return resp_obj
 
-    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+    with patch.dict("os.environ", {"DECISION_ENGINE": "jev", "EVAL_DECISION_ENGINE": "jev"}), \
+         patch("urllib.request.urlopen", side_effect=fake_urlopen):
         result = evaluate_answer_relevance_jev(
             query="What is ReAct?",
             response_text="ReAct interleaves reasoning traces and environment actions.",
@@ -206,7 +209,8 @@ def test_filler_leadins_filtered_and_high_noul_overrides_choice_false_alarm():
     resp_obj.__enter__.return_value = resp_obj
     resp_obj.read.return_value = json.dumps(mock_resp).encode("utf-8")
 
-    with patch("urllib.request.urlopen", return_value=resp_obj), \
+    with patch.dict("os.environ", {"DECISION_ENGINE": "jev", "EVAL_DECISION_ENGINE": "jev"}), \
+         patch("urllib.request.urlopen", return_value=resp_obj), \
          patch("src.utils.rag_evaluator.extract_atomic_statements", return_value=["Source URL: https://arxiv.org/abs/2210.03629", "Wrong year 1999"]):
         res = evaluate_faithfulness_jev("Source URL + Wrong year", ["Catalog 2023"], api_key="mock_key")
     assert res.supported_claims == 1

@@ -66,13 +66,14 @@ def test_execute_decision_fallback_to_jev_when_laya_fails():
 
 
 def test_execute_decision_fallback_when_both_unavailable():
-    """Verify graceful handling when neither Laya nor Jev is available."""
-    with patch("src.utils.decision_engine.predict_laya", return_value=None):
-        with patch("src.utils.decision_engine.predict_jev", return_value=None):
-            res = execute_decision(
-                state="Some context",
-                questions={"q1": {"type": "noul", "instructions": "test"}}
-            )
-            assert res["engine"] == "none"
-            assert res["answers"] == {}
-            assert "error" in res
+    """Verify graceful handling when neither Gemini, Laya, nor Jev is available."""
+    with patch("src.utils.decision_engine.predict_gemini_decision", return_value=None):
+        with patch("src.utils.decision_engine.predict_laya", return_value=None):
+            with patch("src.utils.decision_engine.predict_jev", return_value=None):
+                res = execute_decision(
+                    state="Some context",
+                    questions={"q1": {"type": "noul", "instructions": "test"}}
+                )
+                assert res["engine"] == "none"
+                assert res["answers"] == {}
+                assert "error" in res
