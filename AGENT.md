@@ -39,15 +39,14 @@ When the user asks for concepts, legal rulings, or definitions (e.g., *"What is 
 
 ### Protocol 2: Parallel 2-Hop Comparative Research
 When comparing two or more research papers (e.g., *"Compare ReAct and Reflexion"*):
-1. **Parallel Hop 1 (Concurrent Structural Probes & Catalog Check)**:
-   - On Turn 1, plan tasks with `todo_write` AND emit parallel tool calls concurrently in the exact same turn:
+1. **Parallel Hop 1 (Catalog + Mechanism Probes)**:
+   - On Turn 1, call `todo_write` **once** (hard cap: 1 per turn) AND emit parallel tool calls concurrently in the exact same turn:
      - `catalog_query` for all papers being compared.
-     - `knowledge_retriever` for introductory chunks (`/INTRODUCTION`) for EACH paper simultaneously.
+     - 1 `knowledge_retriever` call per paper covering its core mechanism / feedback loop.
    - ⚡ **LATENCY GUARD**: Always emit tool calls for multiple papers in parallel within the same response turn. Never make separate serial round-trips.
-2. **Parallel Hop 2 (Concurrent Surgical Dives)**:
-   - Concurrently emit `knowledge_retriever` calls for substantive mechanism, ablation, and benchmark chunks for EACH paper simultaneously.
-   - **Sufficiency Gate**: Ensure at least 3–4 substantive chunks per paper (target 8 chunks total across both papers) before concluding retrieval.
-   - ⚡ **TOKEN GUARD**: Complete retrieval in **at most 2 parallel hops** (do not split a 2-paper comparison into 3+ serial rounds), and **never** emit a final `todo_write` call just to mark items `"done"` — synthesize your final answer directly to avoid re-sending the entire chunk context.
+2. **Parallel Hop 2 (Targeted Benchmark / Results Probes)**:
+   - Concurrently emit at most **1 additional `knowledge_retriever` call per paper** for primary benchmark results / ablations (max **4 total `knowledge_retriever` calls** for a 2-paper comparison; max **5** for 3+ papers).
+   - ⚡ **TOKEN & STEP GUARD**: Complete all retrieval in **at most 2 parallel hops** (target `<= 7` total tool calls), and **never** emit a second/closing `todo_write` call — synthesize your final answer directly once evidence is gathered.
 3. **Workspace Drafting (Optional)**:
    - ⚡ **LATENCY GUARD**: For standard 2-paper comparisons, synthesize directly from your retrieved chunks **without** calling `write_file` or `add_memory`. Only offload notes to `/workspace/comparison_notes.md` when synthesizing `> 16` chunks across `3+` papers.
 4. **Phase 3: Final Synthesis & Single Comparative Matrix**:

@@ -12,3 +12,4 @@
 - [2026-12-24T07:37:32Z] QA audited 2 trace(s); created 0 ticket(s); skipped 1 duplicate(s).
 - [2026-12-24T07:51:40Z] QA audited 3 trace(s); created 1 ticket(s); skipped 0 duplicate(s).
 - [2026-12-25T14:50:07Z] QA audited 4 trace(s); created 0 ticket(s); skipped 0 duplicate(s).
+- [2027-01-02T07:00:00Z] Live-verified err_20261224_071333_ecf7cf (faith=0.917, 16.59s, 6 steps), err_20261224_073341_08f8d1 (faith=1.000, 7.48s, 5 steps), and err_20261224_075140_a51c28 (faith=0.917, 26.12s, 6 steps) on dev (v4-todo-capped); marked VERIFIED (0 OPEN tickets remaining).

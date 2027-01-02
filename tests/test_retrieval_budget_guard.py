@@ -33,3 +33,22 @@ def test_retrieval_budget_guard_resets_between_turns():
 
         reset_retrieval_budget()
         assert isinstance(json.loads(retriever_tool.invoke({"query": "q3"})), list)
+
+
+def test_todo_write_parses_json_string_and_enforces_cap():
+    import src.agent as agent_mod
+
+    with patch.dict("os.environ", {"MAX_TODO_WRITES": "1"}):
+        agent_mod.reset_todos()
+        r1 = agent_mod.todo_write.invoke({"todos": '["Verify catalog", "Retrieve ReAct", "Synthesize"]'})
+        assert "Updated todo list with 3 items." in r1
+        read_back = agent_mod.todo_read.invoke({})
+        assert "- Verify catalog" in read_back
+        assert "- Retrieve ReAct" in read_back
+
+        r2 = agent_mod.todo_write.invoke({"todos": ["Verify catalog — done"]})
+        assert "Todo plan already recorded this turn (1/1)" in r2
+
+        agent_mod.reset_todos()
+        r3 = agent_mod.todo_write.invoke({"todos": ["Fresh turn task"]})
+        assert "Updated todo list with 1 items." in r3
