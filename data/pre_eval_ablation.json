@@ -1,0 +1,348 @@
+{
+  "benchmark": "pre_eval_ablation",
+  "ephemeral_only": true,
+  "documents": [
+    "ICLR_2023_REACT",
+    "ARXIV_REFLEXION_2023",
+    "ARXIV_TOOLFORMER"
+  ],
+  "elapsed_s": 25.59,
+  "without_pre_eval_naive_fixed": {
+    "total_chunks": 291,
+    "recall": {
+      "total_queries": 12,
+      "recall_at_3_pct": 25.0,
+      "recall_at_4_pct": 50.0,
+      "hits_at_3": 3,
+      "hits_at_4": 6,
+      "per_query": [
+        {
+          "id": "Q1",
+          "doc": "ICLR_2023_REACT",
+          "query": "What is ReAct's best-of-6 overall success rate on ALFWorld?",
+          "needles": [
+            "71%"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "Act (ours) and baselines. 4 DECISION MAKING TASKS\n\n**Results** ReAct outperforms Act on both ALFWorld (Table 3) and Webshop (Table 4). On ALFWorld, the best ReAct trial achieves an average success rate of 71%, significantly outperforming the best Act (45%) and BUTLER (37%) trials. In fact, even the worse ReAct trial (48%) beats the best trial of both methods. Moreover, the adva"
+        },
+        {
+          "id": "Q2",
+          "doc": "ICLR_2023_REACT",
+          "query": "What score and success rate does ReAct achieve on WebShop?",
+          "needles": [
+            "66.6",
+            "40.0"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": false,
+          "top1_preview": "Act (ours) and baselines. 4 DECISION MAKING TASKS\n\n**Results** ReAct outperforms Act on both ALFWorld (Table 3) and Webshop (Table 4). On ALFWorld, the best ReAct trial achieves an average success rate of 71%, significantly outperforming the best Act (45%) and BUTLER (37%) trials. In fact, even the worse ReAct trial (48%) beats the best trial of both methods. Moreover, the adva"
+        },
+        {
+          "id": "Q3",
+          "doc": "ICLR_2023_REACT",
+          "query": "How much does ReAct outperform imitation/RL baselines on ALFWorld and WebShop?",
+          "needles": [
+            "34%",
+            "10%"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": false,
+          "top1_preview": "Act (ours) and baselines. 4 DECISION MAKING TASKS\n\n**Results** ReAct outperforms Act on both ALFWorld (Table 3) and Webshop (Table 4). On ALFWorld, the best ReAct trial achieves an average success rate of 71%, significantly outperforming the best Act (45%) and BUTLER (37%) trials. In fact, even the worse ReAct trial (48%) beats the best trial of both methods. Moreover, the adva"
+        },
+        {
+          "id": "Q4",
+          "doc": "ICLR_2023_REACT",
+          "query": "What Wikipedia API actions does ReAct use for HotpotQA?",
+          "needles": [
+            "search",
+            "lookup",
+            "finish"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": false,
+          "top1_preview": "r diverse benchmarks: question answering (HotPotQA, Yang et al., 2018), fact verification (Fever, Thorne et al., 2018), text-based game (ALFWorld, Shridhar et al., 2020b), and webpage navigation (WebShop, Yao et al., 2022). For HotPotQA and Fever, with access to a Wikipedia API that the model can interact with, ReAct outperforms vanilla action generation models while being comp"
+        },
+        {
+          "id": "Q5",
+          "doc": "ARXIV_REFLEXION_2023",
+          "query": "How many of the 134 ALFWorld tasks does Reflexion solve?",
+          "needles": [
+            "130",
+            "134"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": true,
+          "top1_preview": "rs in HumanEval [6], MBPP [2], and LeetcodeHard, a new benchmark. Most notably, Reflexion improves performance over strong baselines by 22% in AlfWorld, 20% in HotPotQA, and 11% on HumanEval.\n\n## 4.1 Sequential decision making: ALFWorld\n\nAlfWorld is a suite of text-based environments that challenge an agent to solve multi-step tasks in a variety of interactive environments base"
+        },
+        {
+          "id": "Q6",
+          "doc": "ARXIV_REFLEXION_2023",
+          "query": "What HumanEval pass@1 score does Reflexion achieve?",
+          "needles": [
+            "91%"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "erve a notable discrepancy between the false positive labels produced by internal test execution, P(not pass@1 generation correct | tests pass). That is, the probability that a submission will fail given that it passes all unit tests. For HumanEval and MBPP Python, the baseline pass@1 accuracies are relatively similar, 82% and 80%, respectively. However, the false positive test"
+        },
+        {
+          "id": "Q7",
+          "doc": "ARXIV_REFLEXION_2023",
+          "query": "What are the three distinct models in the Reflexion framework?",
+          "needles": [
+            "Actor",
+            "Evaluator",
+            "Self-Reflection"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "erates text and actions; an _Evaluator_ model, represented by _Me_ , that scores the outputs produced by _Ma_ ; and a _Self-Reflection_ model, denoted as _Msr_ , which generates verbal reinforcement cues to assist the Actor in self-improvement. We provide a detailed description of each of these models and subsequently elucidate their collaborative functioning within the Reflexi"
+        },
+        {
+          "id": "Q8",
+          "doc": "ARXIV_REFLEXION_2023",
+          "query": "How much absolute improvement does Reflexion achieve over ReAct on ALFWorld?",
+          "needles": [
+            "22%"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": true,
+          "top1_preview": "Act (ours) and baselines. 4 DECISION MAKING TASKS\n\n**Results** ReAct outperforms Act on both ALFWorld (Table 3) and Webshop (Table 4). On ALFWorld, the best ReAct trial achieves an average success rate of 71%, significantly outperforming the best Act (45%) and BUTLER (37%) trials. In fact, even the worse ReAct trial (48%) beats the best trial of both methods. Moreover, the adva"
+        },
+        {
+          "id": "Q9",
+          "doc": "ARXIV_TOOLFORMER",
+          "query": "What base pretrained language model and parameter count does Toolformer use?",
+          "needles": [
+            "GPT-J",
+            "6.7B"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": false,
+          "top1_preview": "ic is the percentage of times the model\u2019s generation, capped at 10 words, contains the correct answer. \n\nResults are shown in Table 6. Using API calls consistently improves Toolformer\u2019s performance for all languages, suggesting that it has learned to make use of the machine translation tool. Depending on the language, this tool is used for 63.8% to 94.9% of all examples; the on"
+        },
+        {
+          "id": "Q10",
+          "doc": "ARXIV_TOOLFORMER",
+          "query": "What five external tools does Toolformer learn to call?",
+          "needles": [
+            "calculator",
+            "calendar",
+            "translation"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": false,
+          "top1_preview": "omeili et al., 2022; Thoppilan et al., 2022) or limit tool use to task-specific settings only (e.g., Gao et al., 2022; Parisi et al., 2022), hindering a more widespread adoption of tool use in LMs. Therefore, we propose _Toolformer_ , a model that learns to use tools in a novel way, which fulfills the following desiderata: \n\n- The use of tools should be learned in a self-superv"
+        },
+        {
+          "id": "Q11",
+          "doc": "ARXIV_TOOLFORMER",
+          "query": "What filtering criterion does Toolformer use to keep or discard API calls?",
+          "needles": [
+            "loss"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": false,
+          "top1_preview": "what he likes about me and he said he would tell me one day.|_\u2212_1.23|\u0017|\n\nTable 10: Examples of API calls for different tools, sorted by the value of _L_<sup>_\u2212_</sup> _i_<sup>_\u2212L_+</sup> _i_<sup>thatisusedasafiltering</sup> criterion. High values typically correspond to API calls that are intuitively useful for predicting future tokens. \n\napproaches, additional information is _"
+        },
+        {
+          "id": "Q12",
+          "doc": "ARXIV_TOOLFORMER",
+          "query": "What dataset is Toolformer annotated and finetuned on?",
+          "needles": [
+            "CCNet"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": true,
+          "top1_preview": "omeili et al., 2022; Thoppilan et al., 2022) or limit tool use to task-specific settings only (e.g., Gao et al., 2022; Parisi et al., 2022), hindering a more widespread adoption of tool use in LMs. Therefore, we propose _Toolformer_ , a model that learns to use tools in a novel way, which fulfills the following desiderata: \n\n- The use of tools should be learned in a self-superv"
+        }
+      ]
+    },
+    "structural_defects": {
+      "mid_sentence_cutoff_pct": 95.2,
+      "broken_table_pct": 78.8,
+      "table_chunks_checked": 33
+    },
+    "decision_integrity": {
+      "checked": 12,
+      "engine": "gemini_decision_2",
+      "pass_rate_pct": 0.0,
+      "avg_completeness": 0.116,
+      "avg_boundary": 0.014
+    }
+  },
+  "with_pre_eval_section_gated": {
+    "total_chunks": 48,
+    "recall": {
+      "total_queries": 12,
+      "recall_at_3_pct": 91.7,
+      "recall_at_4_pct": 100.0,
+      "hits_at_3": 11,
+      "hits_at_4": 12,
+      "per_query": [
+        {
+          "id": "Q1",
+          "doc": "ICLR_2023_REACT",
+          "query": "What is ReAct's best-of-6 overall success rate on ALFWorld?",
+          "needles": [
+            "71%"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: ReAct: Synergizing Reasoning and Acting in Language Models | Section: /INTRODUCTION & REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS]\n## Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and basel"
+        },
+        {
+          "id": "Q2",
+          "doc": "ICLR_2023_REACT",
+          "query": "What score and success rate does ReAct achieve on WebShop?",
+          "needles": [
+            "66.6",
+            "40.0"
+          ],
+          "hit_at_3": false,
+          "hit_at_4": true,
+          "top1_preview": "[Document: ReAct: Synergizing Reasoning and Acting in Language Models | Section: /INTRODUCTION & REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS]\n## Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and basel"
+        },
+        {
+          "id": "Q3",
+          "doc": "ICLR_2023_REACT",
+          "query": "How much does ReAct outperform imitation/RL baselines on ALFWorld and WebShop?",
+          "needles": [
+            "34%",
+            "10%"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: ReAct: Synergizing Reasoning and Acting in Language Models | Section: /INTRODUCTION & REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS]\n## Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and basel"
+        },
+        {
+          "id": "Q4",
+          "doc": "ICLR_2023_REACT",
+          "query": "What Wikipedia API actions does ReAct use for HotpotQA?",
+          "needles": [
+            "search",
+            "lookup",
+            "finish"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: ReAct: Synergizing Reasoning and Acting in Language Models | Section: /INTRODUCTION & REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > 3 KNOWLEDGE-INTENSIVE REASONING TASKS]\n## 3 KNOWLEDGE-INTENSIVE REASONING TASKS\n\nWe begin with knowledge-intensive reasoning tasks like multi-hop question answering and fact verification. As shown in Figure 1(1d), by inter"
+        },
+        {
+          "id": "Q5",
+          "doc": "ARXIV_REFLEXION_2023",
+          "query": "How many of the 134 ALFWorld tasks does Reflexion solve?",
+          "needles": [
+            "130",
+            "134"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: ReAct: Synergizing Reasoning and Acting in Language Models | Section: /INTRODUCTION & REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS]\n## Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and basel"
+        },
+        {
+          "id": "Q6",
+          "doc": "ARXIV_REFLEXION_2023",
+          "query": "What HumanEval pass@1 score does Reflexion achieve?",
+          "needles": [
+            "91%"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: Reflexion: Language Agents with Verbal Reinforcement Learning | Section: /INTRODUCTION > 3 Reflexion: reinforcement via verbal reflection]\n## 3 Reflexion: reinforcement via verbal reflection\n\n**The Reflexion process** Reflexion is formalized as an iterative optimization process in 1. In the first trial, the Actor produces a trajectory _\u03c4_ 0 by interacting with the en"
+        },
+        {
+          "id": "Q7",
+          "doc": "ARXIV_REFLEXION_2023",
+          "query": "What are the three distinct models in the Reflexion framework?",
+          "needles": [
+            "Actor",
+            "Evaluator",
+            "Self-Reflection"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: Reflexion: Language Agents with Verbal Reinforcement Learning | Section: /INTRODUCTION > 3 Reflexion: reinforcement via verbal reflection]\n## 3 Reflexion: reinforcement via verbal reflection\n\nWe develop a modular formulation for Reflexion, utilizing three distinct models: an _Actor_ , denoted as _Ma_ , which generates text and actions; an _Evaluator_ model, represent"
+        },
+        {
+          "id": "Q8",
+          "doc": "ARXIV_REFLEXION_2023",
+          "query": "How much absolute improvement does Reflexion achieve over ReAct on ALFWorld?",
+          "needles": [
+            "22%"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: ReAct: Synergizing Reasoning and Acting in Language Models | Section: /INTRODUCTION & REACT: SYNERGIZING REASONING AND ACTING IN LANGUAGE MODELS > Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and baselines. 4 DECISION MAKING TASKS]\n## Figure 3: Scaling results for prompting and finetuning on HotPotQA with ReAct (ours) and basel"
+        },
+        {
+          "id": "Q9",
+          "doc": "ARXIV_TOOLFORMER",
+          "query": "What base pretrained language model and parameter count does Toolformer use?",
+          "needles": [
+            "GPT-J",
+            "6.7B"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: Toolformer: Language Models Can Teach Themselves to Use Tools | Section: Abstract > 4.3 Language Modeling]\n## 4.3 Language Modeling\n\nIn addition to verifying improved performance on various downstream tasks, we also want to ensure that language modeling performance of Toolformer does not degrade through our finetuning with API calls. To this end, we evaluate our mode"
+        },
+        {
+          "id": "Q10",
+          "doc": "ARXIV_TOOLFORMER",
+          "query": "What five external tools does Toolformer learn to call?",
+          "needles": [
+            "calculator",
+            "calendar",
+            "translation"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: Toolformer: Language Models Can Teach Themselves to Use Tools | Section: Abstract > 6 Related Work]\n## 6 Related Work\n\nreduce perplexity on future tokens. Toolformer considerably improves zero-shot performance of a 6.7B parameter GPT-J model, enabling it to even outperform a much larger GPT-3 model on a range of different downstream tasks."
+        },
+        {
+          "id": "Q11",
+          "doc": "ARXIV_TOOLFORMER",
+          "query": "What filtering criterion does Toolformer use to keep or discard API calls?",
+          "needles": [
+            "loss"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: Toolformer: Language Models Can Teach Themselves to Use Tools | Section: Abstract > 2 Approach]\n## 2 Approach\n\n**Filtering API Calls** Let _i_ be the position of the API call _ci_ in the sequence **x** = _x_ 1 _, . . . , xn_ , and let _ri_ be the response from the API. Further, given a sequence ( _wi | i \u2208_ N) of _weights_ , let \n\nbe the weighted cross entropy loss f"
+        },
+        {
+          "id": "Q12",
+          "doc": "ARXIV_TOOLFORMER",
+          "query": "What dataset is Toolformer annotated and finetuned on?",
+          "needles": [
+            "CCNet"
+          ],
+          "hit_at_3": true,
+          "hit_at_4": true,
+          "top1_preview": "[Document: Toolformer: Language Models Can Teach Themselves to Use Tools | Section: Abstract > 6 Related Work]\n## 6 Related Work\n\nreduce perplexity on future tokens. Toolformer considerably improves zero-shot performance of a 6.7B parameter GPT-J model, enabling it to even outperform a much larger GPT-3 model on a range of different downstream tasks."
+        }
+      ]
+    },
+    "structural_defects": {
+      "mid_sentence_cutoff_pct": 12.5,
+      "broken_table_pct": 0.0,
+      "table_chunks_checked": 12
+    },
+    "decision_integrity": {
+      "checked": 12,
+      "engine": "gemini_decision_2",
+      "pass_rate_pct": 83.3,
+      "avg_completeness": 0.445,
+      "avg_boundary": 0.848
+    }
+  },
+  "deltas": {
+    "recall_at_3_delta_pts": 66.7,
+    "recall_at_4_delta_pts": 50.0,
+    "mid_sentence_cutoff_delta_pts": -82.7,
+    "integrity_pass_rate_delta_pts": 83.3
+  }
+}

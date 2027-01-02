@@ -146,6 +146,18 @@ To validate Personal DeepAgent against traditional RAG architectures, we tested 
 | **Early-Stop Abstention Guard** | — | **`22.68 s → 7.99 s` (`-65%`), `129K → 35.5K tok` (`-72%`)** |
 | **HotpotQA Multi-Hop Recall / EM** | 60.0% / 60.0% | **100.0% / 100.0%** (5 / 5) |
 
+### 🧪 Pre-Eval Ingestion Ablation *(Without Pre-Eval vs. With Pre-Eval)*
+
+> Controlled A/B test on **ReAct, Reflexion, and Toolformer** in isolated in-memory ChromaDB (`chromadb.EphemeralClient()`, 12 ground-truth needle queries). Full per-query breakdown & failure examples in [`data/pre_eval_ablation.md`](data/pre_eval_ablation.md) · [`scripts/benchmark_pre_eval_ablation.py`](scripts/benchmark_pre_eval_ablation.py).
+
+| Metric | Without Pre-Eval *(Naive 500-char)* | **With Pre-Eval *(Section-Aware + Gate)*** | Delta |
+| :--- | :---: | :---: | :---: |
+| **Chunks Indexed** | `291` | **`48`** | **`-83.5%` bloat** |
+| **Recall@3 / Recall@4** *(12 queries)* | `25.0%` / `50.0%` | **`91.7%` / `100.0%`** | **`+66.7` / `+50.0 pts`** |
+| **Broken Markdown Tables** | `78.8%` | **`0.0%`** | **`-78.8 pts`** |
+| **Mid-Sentence Cutoffs** | `95.2%` | **`12.5%`** | **`-82.7 pts`** |
+| **Chunk Integrity Pass Rate** (`gemini_decision_2`) | `0.0%` | **`83.3%`** (`boundary=0.848`) | **`+83.3 pts`** |
+
 ---
 
 ## 🧩 The Modular Skills Suite
