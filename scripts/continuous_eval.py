@@ -192,12 +192,13 @@ def run_continuous_eval(
     # 4. Chaos / Fault Injection
     t0 = time.perf_counter()
     try:
-        with patch("src.utils.decision_engine.predict_laya", return_value=None), \
+        with patch("src.utils.decision_engine.predict_gemini_decision", return_value=None), \
+             patch("src.utils.decision_engine.predict_laya", return_value=None), \
              patch("src.utils.decision_engine.predict_jev", return_value=None):
             res = execute_decision("state", {"q1": {"type": "noul", "instructions": "test"}})
             ok = res.get("engine") == "none" and "error" in res
         results.append(_record_probe(
-            "chaos", "decision_engine_outage", "Simulated Laya+Jev unavailability",
+            "chaos", "decision_engine_outage", "Simulated Gemini+Laya+Jev unavailability",
             ok, (time.perf_counter() - t0) * 1000.0,
             failure_category="tool_error", detail=str(res), trace_log_path=trace_log_path,
         ))

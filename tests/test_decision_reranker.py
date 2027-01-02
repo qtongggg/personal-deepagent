@@ -71,11 +71,13 @@ def test_rerank_with_jev_choice_rubric_and_noise_pruning():
 
 
 def test_rerank_with_jev_fallback_when_no_key():
-    """Verify _rerank_with_jev returns None when no key is configured."""
+    """Verify _rerank_with_jev returns None when no key or local decision engine is available."""
     mock_settings = MagicMock()
     mock_settings.JEV_API_KEY = ""
-    with patch.dict("os.environ", {}, clear=True), \
-         patch("src.config.get_settings", return_value=mock_settings):
+    mock_settings.GOOGLE_API_KEY = ""
+    with patch.dict("os.environ", {"DISABLE_LOCAL_LAYA": "1"}, clear=True), \
+         patch("src.config.get_settings", return_value=mock_settings), \
+         patch("src.utils.decision_engine.predict_laya", return_value=None):
         res = _rerank_with_jev(
             query="test query",
             candidates=[{"chunk_id": "c1", "chunk_content": "test"}],
