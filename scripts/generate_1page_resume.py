@@ -7,7 +7,7 @@ def generate_1page_resume():
     docs_dir = r"c:\Users\User\Documents\antigravity\personal-deepagent\docs"
     html_file = os.path.join(docs_dir, "Mah_Qing_Tong_Resume_1Page.html")
     pdf_file = os.path.join(docs_dir, "Mah_Qing_Tong_Resume_1Page.pdf")
-    preview_img = r"C:\Users\User\.gemini\antigravity\brain\0b7f78ca-a578-4fbf-afcd-71765799e0a2\resume_1page_preview.png"
+    preview_img = r"C:\Users\User\.gemini\antigravity\brain\b087c6a0-4b1f-4c82-b517-476d1b84e494\resume_1page_preview.png"
 
     html_content = """<!DOCTYPE html>
 <html lang="en">
@@ -124,7 +124,7 @@ def generate_1page_resume():
 
     /* TEXT & SUMMARY */
     .summary-text {
-      color: #334155;
+      color: #0f172a;
       text-align: justify;
       font-size: 8.85pt;
       line-height: 1.36;
@@ -155,13 +155,13 @@ def generate_1page_resume():
     .item-subtitle {
       font-size: 8.85pt;
       font-weight: 600;
-      color: #334155;
+      color: #0f172a;
     }
 
     .item-date {
       font-size: 8.2pt;
       font-weight: 600;
-      color: #64748b;
+      color: #0f172a;
       white-space: nowrap;
       text-align: right;
     }
@@ -195,10 +195,20 @@ def generate_1page_resume():
 
     .bullets li {
       margin-bottom: 1.4px;
-      color: #334155;
+      color: #0f172a;
       font-size: 8.7pt;
       line-height: 1.34;
       text-align: justify;
+    }
+
+    .bullets code {
+      font-family: inherit;
+      font-size: inherit;
+      color: #0f172a;
+    }
+
+    .bullets em {
+      color: #0f172a;
     }
 
     .bullets li::marker {
@@ -212,7 +222,7 @@ def generate_1page_resume():
 
     .bullets strong {
       color: #0f172a;
-      font-weight: 600;
+      font-weight: 700;
     }
 
     /* SKILLS GRID */
@@ -236,7 +246,7 @@ def generate_1page_resume():
     }
 
     .skill-list {
-      color: #334155;
+      color: #0f172a;
       flex-grow: 1;
     }
   </style>
@@ -274,7 +284,7 @@ def generate_1page_resume():
       <span>Professional Summary</span>
     </div>
     <p class="summary-text">
-      <strong>Solutions-driven LLM Engineer at Zetrix AI</strong> (BCompSc Data Science, <strong>Monash University Malaysia</strong>). Proven track record in architecting production <strong>Self-Healing Agentic RAG systems</strong> (Real-Time Closed-Loop Reflection, System-1 Decision Modeling with Laya/Jev, and Hybrid Search) and modular Agent Skills (<code>SKILL.md</code> / MCP). Frequently serving as Person-in-Charge (PIC) across key AI initiatives, bridging business requirements with robust technical architecture from initial scoping to production delivery.
+      <strong>Solutions-driven LLM Engineer at Zetrix AI</strong> (BCompSc Data Science, <strong>Monash University Malaysia</strong>). Specializes in production <strong>AI Agent Harnesses, Custom Agent Skills (<code>SKILL.md</code> / CLI / MCP)</strong>, and <strong>Self-Healing Agentic RAG</strong> — building trace/thinking auditors, latency profilers, and closed-loop QA systems. Frequently serves as Person-in-Charge (PIC) from scoping to production delivery.
     </p>
   </section>
 
@@ -286,20 +296,20 @@ def generate_1page_resume():
     </div>
     <div class="skills-grid">
       <div class="skill-row">
-        <span class="skill-label">LLM & Agent Systems:</span>
-        <span class="skill-list">LangGraph, LangChain, Dify (Agent Workflows & Knowledge Bases), Model Context Protocol (MCP), Agent Skills (SKILL.md), Multi-Agent Orchestration, Human-in-the-Loop (HITL), Prompt Engineering</span>
+        <span class="skill-label">Agentic Systems & Skills:</span>
+        <span class="skill-list">Custom Agent Skills (SKILL.md + CLI), MCP, LangGraph, LangChain, Dify, Multi-Agent Orchestration, Agent Trace & Thinking Auditing, Automated E2E QA & Latency Profiling, HITL</span>
       </div>
       <div class="skill-row">
-        <span class="skill-label">RAG & Retrieval:</span>
-        <span class="skill-list">Self-Healing RAG, Real-Time Reflection Loops, System-1 Decision Modeling (Laya / Jev), Hybrid Search, Dense & Sparse Retrieval (BM25), Qdrant, ChromaDB, Decision Rerankers, Multi-Hop Retrieval, Document Preprocessing</span>
+        <span class="skill-label">Self-Healing RAG & Eval:</span>
+        <span class="skill-list">Closed-Loop Self-Healing, System-1 Decision Models (Gemini Decision 2 / Laya / Jev), Hybrid Search (BM25 + Dense), Qdrant, ChromaDB, Reranking, Multi-Hop Retrieval</span>
       </div>
       <div class="skill-row">
         <span class="skill-label">Programming & Backend:</span>
-        <span class="skill-list">Python, FastAPI, TypeScript, JavaScript, SQL, REST APIs, Next.js, Server-Sent Events (SSE)</span>
+        <span class="skill-list">Python, FastAPI, TypeScript, JavaScript, SQL, REST APIs, Next.js, SSE, Playwright</span>
       </div>
       <div class="skill-row">
         <span class="skill-label">Machine Learning & DevOps:</span>
-        <span class="skill-list">PyTorch, Hugging Face Transformers, BERT Prefix Prompt-Tuning, Docker, Linux, Git, PostgreSQL, DuckDB, CI/CD</span>
+        <span class="skill-list">PyTorch, Hugging Face Transformers, BERT Prefix Prompt-Tuning, Docker, Linux, Git, PostgreSQL, DuckDB, Pytest, CI/CD</span>
       </div>
     </div>
   </section>
@@ -314,40 +324,38 @@ def generate_1page_resume():
     <!-- Project 1: Personal DeepAgent -->
     <div class="item">
       <div class="item-header">
-        <span class="item-title">Personal DeepAgent — Self-Healing AI Agent System</span>
+        <span class="item-title">Personal DeepAgent — Self-Improving RAG</span>
         <div class="item-tags">
           <span class="tag-item">LangGraph</span>
-          <span class="tag-item"><span class="tag-sep">•</span>Self-Healing RAG</span>
-          <span class="tag-item"><span class="tag-sep">•</span>System-1 (Laya/Jev)</span>
-          <span class="tag-item"><span class="tag-sep">•</span>Decision Reranker</span>
-          <span class="tag-item"><span class="tag-sep">•</span>AST Dissector</span>
+          <span class="tag-item"><span class="tag-sep">•</span>Gemini Decision 2</span>
+          <span class="tag-item"><span class="tag-sep">•</span>Jev/Laya</span>
+          <span class="tag-item"><span class="tag-sep">•</span>DuckDB</span>
           <span class="tag-item"><span class="tag-sep">•</span>FastAPI</span>
         </div>
       </div>
       <ul class="bullets">
-        <li>Architected a <strong>Self-Healing Agentic RAG System</strong> in LangGraph featuring a <strong>real-time closed-loop reflection engine</strong>; intercepts draft answers in-flight, verifies atomic claims against retrieved evidence using sub-40ms System-1 models, and triggers dynamic reflection rewrites to eliminate hallucinations.</li>
-        <li>Integrated a hybrid <strong>System-1 Decision Engine</strong> (open-weight <strong>Laya ModernBERT</strong> local inference & <strong>Jev Cloud API</strong> fallback) executing non-generative <code>noul</code> (boolean confidence) and <code>choice</code> classifications, achieving sub-40ms verification with <strong>$0 output token fees</strong>.</li>
-        <li>Engineered a <strong>Skill-Driven Agent Harness (Paradigm 2)</strong> with just-in-time <code>SKILL.md</code> discovery, active planning (<code>todo_write</code>), virtual scratchpad offloading, and an interactive <strong>AST Code Dissector</strong> for runtime state tracing and execution walkthroughs.</li>
-        <li>Implemented two-stage <strong>hybrid retrieval</strong> (ChromaDB + BM25) with a calibrated 3-way decision reranker and automated 2-layer evaluation (Layer 1 chunk integrity + Layer 2 faithfulness), backed by a 79-test suite.</li>
+        <li>Architected a <strong>3-agent decoupled harness</strong> (<em>Live Agent → QA Agent → Auto-Healer</em>) sharing <code>memory/</code> invariants and runtime <code>SKILL.md</code> tools (<code>catalog</code>, <code>retriever</code>, <code>ingestion</code>, <code>code_dissector</code>, <code>memory</code>).</li>
+        <li>Integrated a unified <strong>System-1 Decision Engine</strong> (<strong>Gemini Decision 2</strong>, <strong>Jev</strong>, local <strong>Laya</strong>) for pre-synthesis sufficiency/conflict gating and closed-loop self-healing with <strong>$0 output token fees</strong> and <strong>6/6</strong> real-claim calibration.</li>
+        <li>Engineered hybrid RAG (Chroma + BM25 + FlashRank + <strong>DuckDB SQL</strong>) with caching and hard Python budget guards, cutting retrieval latency <strong>39%</strong> and multi-paper synthesis tokens <strong>47%</strong> (<code>94.3K → 49.7K</code>).</li>
+        <li>Achieved <strong>5/5 task completion</strong> vs. Naive RAG on a live multi-hop benchmark; shipped with an async <strong>FastAPI + SSE Arena UI</strong> and <strong>190+ pytest tests</strong>.</li>
       </ul>
     </div>
 
-    <!-- Project 2: AI Job Search & Resume Agent -->
+    <!-- Project 2: Universal Agent Output Auditor & Engineering Skills Suite -->
     <div class="item" style="margin-top: 5px;">
       <div class="item-header">
-        <span class="item-title">AI Job Search & Resume Agent</span>
+        <span class="item-title">Agent Output Auditor & Ops Skills Suite</span>
         <div class="item-tags">
-          <span class="tag-item">LangChain</span>
-          <span class="tag-item"><span class="tag-sep">•</span>MCP</span>
-          <span class="tag-item"><span class="tag-sep">•</span>Qdrant</span>
-          <span class="tag-item"><span class="tag-sep">•</span>Hybrid Search</span>
-          <span class="tag-item"><span class="tag-sep">•</span>JSearch API</span>
+          <span class="tag-item">SKILL.md</span>
+          <span class="tag-item"><span class="tag-sep">•</span>Python CLI</span>
+          <span class="tag-item"><span class="tag-sep">•</span>Playwright</span>
+          <span class="tag-item"><span class="tag-sep">•</span>Git Worktrees</span>
         </div>
       </div>
       <ul class="bullets">
-        <li>Designed a <strong>multi-agent LLM application</strong> automating job discovery, semantic candidate ranking, resume analysis, and personalised outreach drafting.</li>
-        <li>Implemented dense and sparse BM25 <strong>hybrid retrieval with cross-encoder reranking</strong> in <strong>Qdrant</strong> for high-precision resume-to-job matching.</li>
-        <li>Developed an <strong>orchestration workflow</strong> managing query rewriting, information retrieval, ranking, and final response generation.</li>
+        <li>Built <strong><code>agent-output-auditor</code></strong>, a platform-agnostic Agent Skill &amp; CLI (<code>audit_agent_run.py</code>) parsing LangGraph/Dify/MCP traces to flag <code>RETRY_LOOP</code>, <code>DUPLICATE_TOOL_ARGS</code>, and <code>STEP_BLOAT</code>, tracking versioned deltas in <code>audit_ledger.jsonl</code> (verified <strong style="white-space: nowrap;">9 → 5 steps</strong>).</li>
+        <li>Authored <strong><code>profiling-arena-latency</code></strong> and <strong><code>live-arena-qa</code></strong> skills for stage-level wall-clock bottleneck profiling (pinpointing BM25 rebuilds for <strong>-39%</strong> latency) and automated Playwright SSE/schema/console regression gating.</li>
+        <li>Engineered <strong><code>self-healing-loop</code></strong>, a Loop-2 operational skill automating adversarial/chaos probing, <code>BugMiner</code> triage, cumulative regression export (<code>auto_cases.json</code>), and isolated git-worktree Draft PR generation.</li>
       </ul>
     </div>
   </section>
@@ -475,12 +483,13 @@ def generate_1page_resume():
     assert page_count == 1, f"Expected exactly 1 page, but got {page_count} pages!"
     print("SUCCESS: 1-Page Flagship Resume verified with EXACTLY 1 page!")
 
-    # Also copy to docs/Mah_Qing_Tong_Resume.pdf, artifact, and nifty-tesla
+    # Also copy to docs/Mah_Qing_Tong_Resume.pdf, frontend, artifact, and nifty-tesla
     main_doc_pdf = os.path.join(docs_dir, "Mah_Qing_Tong_Resume.pdf")
-    artifact_pdf = r"C:\Users\User\.gemini\antigravity\brain\0b7f78ca-a578-4fbf-afcd-71765799e0a2\Mah_Qing_Tong_Resume_1Page.pdf"
+    frontend_pdf = r"c:\Users\User\Documents\antigravity\personal-deepagent\frontend\Mah_Qing_Tong_Resume.pdf"
+    artifact_pdf = r"C:\Users\User\.gemini\antigravity\brain\b087c6a0-4b1f-4c82-b517-476d1b84e494\Mah_Qing_Tong_Resume_1Page.pdf"
     nifty_pdf = r"C:\Users\User\Documents\antigravity\nifty-tesla\Mah_Qing_Tong_Resume.pdf"
     
-    for target in [main_doc_pdf, artifact_pdf, nifty_pdf]:
+    for target in [main_doc_pdf, frontend_pdf, artifact_pdf, nifty_pdf]:
         try:
             if os.path.exists(target):
                 try:
